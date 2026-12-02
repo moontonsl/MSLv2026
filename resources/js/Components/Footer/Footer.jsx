@@ -21,7 +21,7 @@ const PROGRAM_LINKS = [
 const RESOURCE_LINKS = [
     { label: 'Partner With Us', href: MSL_NETWORK_HREF },
     { label: 'Join the Team', href: PUBLIC_ROUTES.careers },
-    { label: 'News & Updates', originalHref: '/News', href: comingSoonHref('news'), comingSoon: true },
+    { label: 'News & Updates', href: PUBLIC_ROUTES.news },
 ];
 
 const TRUST_BADGES = [

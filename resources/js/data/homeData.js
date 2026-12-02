@@ -14,8 +14,7 @@ export const homeData = {
         title: "The NU Era:",
         description: "National University Bulldogs Reign Supreme",
         linkLabel: "See More",
-        originalHref: "/News",
-        href: comingSoonHref('news'),
+        href: PUBLIC_ROUTES.news,
     },
 
     hero: {
@@ -52,8 +51,7 @@ export const homeData = {
                 date: "Nov 27, 2025",
                 image: "/champ poster.jpg",
                 imagePosition: "85% 50%",
-                originalHref: "/Event",
-                href: comingSoonHref('events'),
+                href: PUBLIC_ROUTES.events,
                 comingSoon: true,
             },
             {
@@ -67,8 +65,7 @@ export const homeData = {
                 imagePosition: "35% 30%",
                 imageScale: 1.2,
                 imageOrigin: "35% 0%",
-                originalHref: "/Event",
-                href: comingSoonHref('events'),
+                href: PUBLIC_ROUTES.events,
                 comingSoon: true,
             },
             {
@@ -175,8 +172,7 @@ export const homeData = {
                 description:
                     "Explore MSL events and activities.",
                 image: "/Images/Home/events.jpg",
-                originalHref: "/Event",
-                href: comingSoonHref('events'),
+                href: PUBLIC_ROUTES.events,
                 comingSoon: true,
             },
             {

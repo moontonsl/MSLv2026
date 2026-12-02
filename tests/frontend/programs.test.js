@@ -14,7 +14,8 @@ test('program links use public pages and retain Coming Soon for unfinished desti
     assert.equal(PROGRAMS.find((item) => item.id === 'network').href, PUBLIC_ROUTES.network);
     assert.deepEqual(PROGRAMS.map((item) => item.id), ['campus', 'network', 'support', 'referral']);
     assert.equal(PROGRAMS.find((item) => item.id === 'referral').href, '/ComingSoon?feature=referral');
-    assert.ok(CAMPAIGNS.every((item) => item.href === '/ComingSoon?feature=events'));
+    // Campaign cards open the live Events page (no longer Coming Soon).
+    assert.ok(CAMPAIGNS.every((item) => item.href === PUBLIC_ROUTES.events));
 });
 
 test('region filters handle all, matching, and empty tournament results', () => {

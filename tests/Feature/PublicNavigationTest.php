@@ -60,8 +60,9 @@ class PublicNavigationTest extends TestCase
             '/ContentsAndSocialMedia' => 'ContentMedia',
             '/BuffsAndSupport' => 'Buffs and Support/Index',
             '/Programs' => 'Programs/Index',
-            '/GeneralAffairs' => 'About',
+            '/GeneralAffairs' => 'GeneralAffairs/Index',
             '/Event' => 'Events/Index',
+            '/News' => 'News/Index',
             '/ReportViolation' => 'SafeSpaces/ReportViolation',
         ] as $url => $component) {
             $this->get($url)

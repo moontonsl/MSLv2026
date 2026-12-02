@@ -22,8 +22,10 @@ test('parent navigation follows both temporary pages and original destinations',
     assert.equal(isNavigationItemActive('/coming-soon/partnerships', partnerships), true);
     assert.equal(isNavigationItemActive('/Partnerships', partnerships), true);
     assert.equal(isNavigationItemActive('/coming-soon/collegiate-cup', cup), true);
-    assert.equal(isNavigationItemActive('/coming-soon/news?from=footer', news), true);
-    assert.equal(isNavigationItemActive('/coming-soon/events', news), false);
+    // News and Events are live pages now (no longer Coming Soon).
+    assert.equal(isNavigationItemActive('/News?from=footer', news), true);
+    assert.equal(isNavigationItemActive('/News/some-article', news), true);
+    assert.equal(isNavigationItemActive('/Event', news), false);
     assert.equal(ABOUT_ITEMS.some((item) => isNavigationItemActive('/coming-soon/news', item)), false);
 });
 
@@ -110,11 +112,13 @@ test('public page destinations use flat PascalCase URLs and retain their parent 
 test('Coming Soon active states distinguish features while ignoring unrelated query parameters', () => {
     const news = MAIN_LINKS.find((item) => item.label === 'News');
     const events = MAIN_LINKS.find((item) => item.label === 'Events');
-    assert.equal(isNavigationItemActive('/ComingSoon?source=footer&feature=news#top', news), true);
-    assert.equal(isNavigationItemActive('/ComingSoon?feature=news', events), false);
+    assert.equal(isNavigationItemActive('/News?source=footer#top', news), true);
+    assert.equal(isNavigationItemActive('/Event', events), true);
+    assert.equal(isNavigationItemActive('/News', events), false);
     assert.equal(isNavigationGroupActive('/ComingSoon?feature=news', 'about', ABOUT_ITEMS), false);
     assert.equal(isNavigationGroupActive('/ComingSoon?feature=news', 'programs', PROGRAMS_ITEMS), false);
     assert.equal(isNavigationGroupActive('/ComingSoon?feature=collegiate-cup', 'programs', PROGRAMS_ITEMS), true);
-    assert.equal(isNavigationGroupActive('/ComingSoon?feature=general-affairs', 'about', ABOUT_ITEMS), true);
-    assert.equal(isPathActive('/coming-soon/news', news.href), true);
+    // General Affairs is a live page now.
+    assert.equal(isNavigationGroupActive('/GeneralAffairs', 'about', ABOUT_ITEMS), true);
+    assert.equal(isPathActive('/News/some-article', news.href), true);
 });

@@ -30,7 +30,7 @@ export const CAMPAIGNS = [
     { id: 'golden-month', group: 'recurring', title: 'Golden Month', description: 'A festive season of promo diamonds, exclusive skins, and campus-wide challenges to celebrate the community.', image: '/extra banner.jpg' },
     { id: 'all-star', group: 'recurring', title: 'All Star', description: 'The biggest pop-culture crossover event. Student leaders host local showmatches and music fests inspired by the stars.', image: '/streamer night.jpeg' },
     { id: 'project-next', group: 'recurring', title: 'Project NEXT', description: 'Experience the next evolution of MLBB. We bring the latest revamps and mechanics to student hubs before anyone else.', image: '/Images/Home/campus-tournament.png' },
-].map((campaign) => ({ ...campaign, href: comingSoonHref('events') }));
+].map((campaign) => ({ ...campaign, href: PUBLIC_ROUTES.events }));
 
 // Reference examples for the requested layout, not live registration listings.
 export const CAMPUS_TOURNAMENT_PREVIEWS = [

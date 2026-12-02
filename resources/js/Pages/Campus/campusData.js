@@ -3,7 +3,7 @@ import {
     Trophy,
     Target,
 } from 'lucide-react';
-import { comingSoonHref } from '@/data/siteNavigation';
+import { PUBLIC_ROUTES } from '@/data/siteNavigation';
 
 export const campusStats = [
     { id: 'campus_sls', value: 115, label: 'Campus SLs' },
@@ -53,8 +53,7 @@ export const campusPrograms = [
         title: 'Monthly Tournaments',
         description: 'Run 5v5 Custom Draft Pick tournaments for your school every month. Brackets of 8–15 teams carry a 3,000-diamond prize pool, and 16–23 teams carry 6,000. Onsite events are supported through our Onsite Tournament Committee.',
         action: 'Find Your Tournament',
-        originalHref: '/Event',
-        href: comingSoonHref('events'),
+        href: PUBLIC_ROUTES.events,
         image: '/Images/Campus/Programs/monthly-tournaments.jpg',
         imageAlt: 'Campus tournament participants holding their face-to-face tournament banner',
         imagePosition: 'center 60%',
