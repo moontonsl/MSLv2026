@@ -6,7 +6,7 @@ export const PARTNERSHIP_LINKS = {
     network: MSL_NETWORK_HREF,
     support: PUBLIC_ROUTES.buffsSupport,
     cup: comingSoonHref('collegiate-cup'),
-    events: comingSoonHref('events'),
+    events: PUBLIC_ROUTES.events,
     summit: comingSoonHref('leadership-summit'),
     tournaments: PUBLIC_ROUTES.tournaments,
     contact: 'mailto:contact@moontonslph.org?subject=Partnership%20Enquiry',

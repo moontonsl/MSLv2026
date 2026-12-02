@@ -16,6 +16,8 @@ export const PUBLIC_ROUTES = Object.freeze({
     reportViolation: '/ReportViolation',
     tournaments: '/CampusTournaments',
     careers: '/Careers',
+    news: '/News',
+    events: '/Event',
 });
 
 export const MSL_NETWORK_HREF = PUBLIC_ROUTES.network;
@@ -55,8 +57,8 @@ export const PROGRAMS_ITEMS = [
 ];
 
 export const MAIN_LINKS = [
-    { label: 'Events', originalHref: '/Event', href: comingSoonHref('events'), activePaths: ['/Events', '/events'], comingSoon: true },
-    { label: 'News', originalHref: '/News', href: comingSoonHref('news'), activePaths: ['/news'], comingSoon: true },
+    { label: 'Events', href: PUBLIC_ROUTES.events, activePaths: ['/Event', '/Events', '/events'] },
+    { label: 'News', href: PUBLIC_ROUTES.news, activePaths: ['/News', '/news'] },
 ];
 
 const navigationTarget = (url) => {
