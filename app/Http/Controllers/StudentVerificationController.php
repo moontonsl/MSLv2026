@@ -50,7 +50,13 @@ class StudentVerificationController extends Controller
             }
         }
 
-        if ($schoolFilter !== '') {
+        if ($schoolFilter === '__assigned__' && $actor->user_type === 'Regional Admin') {
+            if (empty($scopeData['assigned_schools'])) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('university', $scopeData['assigned_schools']);
+            }
+        } elseif ($schoolFilter !== '' && $schoolFilter !== '__assigned__') {
             $query->where('university', $schoolFilter);
         }
 
@@ -116,6 +122,7 @@ class StudentVerificationController extends Controller
             ->all();
 
         $availableSchools = collect($scopeData['assigned_schools'])
+            ->merge($scopeData['region_schools_without_sl'])
             ->merge($queueSchools)
             ->map(fn ($name) => trim((string) $name))
             ->filter()

@@ -502,4 +502,74 @@ class StudentVerificationCenterTest extends TestCase
                 ->where('users.data.0.id', $regionalAdmin->id)
             );
     }
+
+    public function test_regional_admin_campus_dropdown_includes_unassigned_same_region_schools_and_assigned_campuses_filter(): void
+    {
+        $assignedSchool = Institution::create([
+            'name' => 'Assigned NCR College',
+            'acronym' => 'ANC',
+            'region' => 'NCR',
+            'island' => 'Luzon',
+            'status' => 'active',
+        ]);
+
+        $unassignedSameRegionSchool = Institution::create([
+            'name' => 'Unassigned NCR College',
+            'acronym' => 'UNC',
+            'region' => 'NCR',
+            'island' => 'Luzon',
+            'status' => 'active',
+        ]);
+
+        $otherRegionSchool = Institution::create([
+            'name' => 'Cebu Outside College',
+            'acronym' => 'COC',
+            'region' => 'Region VII',
+            'island' => 'Visayas',
+            'status' => 'active',
+        ]);
+
+        $ra = User::factory()->create([
+            'user_type' => 'Regional Admin',
+            'status' => 'active',
+            'region' => 'NCR',
+        ]);
+        $ra->assignedSchools()->attach($assignedSchool->id);
+
+        $assignedStudent = User::factory()->create([
+            'user_type' => 'Student',
+            'status' => 'pending',
+            'university' => $assignedSchool->name,
+            'region' => 'NCR',
+        ]);
+
+        $unassignedStudent = User::factory()->create([
+            'user_type' => 'Student',
+            'status' => 'pending',
+            'university' => $unassignedSameRegionSchool->name,
+            'region' => 'NCR',
+        ]);
+
+        // All Campuses: sees both assigned and unassigned same-region schools in list & dropdown (NOT other region)
+        $this->actingAs($ra)
+            ->get(route('verification.index'))
+            ->assertOk()
+            ->assertInertia(function ($page) use ($assignedSchool, $unassignedSameRegionSchool, $otherRegionSchool) {
+                $page->has('users.data', 2);
+                $available = $page->toArray()['props']['scope']['availableSchools'] ?? [];
+                $this->assertContains($assignedSchool->name, $available);
+                $this->assertContains($unassignedSameRegionSchool->name, $available);
+                $this->assertNotContains($otherRegionSchool->name, $available);
+            });
+
+        // Assigned Campuses (__assigned__): sees ONLY assigned school's student
+        $this->actingAs($ra)
+            ->get(route('verification.index', ['school' => '__assigned__']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.school', '__assigned__')
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $assignedStudent->id)
+            );
+    }
 }
