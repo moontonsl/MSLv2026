@@ -218,13 +218,13 @@ class StudentVerificationCenterTest extends TestCase
             'region' => 'NCR',
         ]);
 
-        // RA 1 sees both their assigned school (coveredNcrSchool) AND the uncovered NCR school
+        // RA 1 sees their assigned school (coveredNcrSchool: student + SL) AND the uncovered NCR school
         $this->actingAs($ra1)
             ->get(route('verification.index'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Verification/Index')
-                ->has('users.data', 2)
+                ->has('users.data', 3)
             );
 
         // RA 2 sees ONLY the uncovered NCR school (NOT coveredNcrSchool since it has an SL & is assigned to RA 1)
@@ -400,5 +400,106 @@ class StudentVerificationCenterTest extends TestCase
         $this->actingAs($raSam)
             ->post(route('verification.approve', $visayasStudent))
             ->assertForbidden();
+    }
+
+    public function test_role_filter_dropdown_visibility_and_filtering_by_verifier_role(): void
+    {
+        $school = Institution::create([
+            'name' => 'Role Filter University',
+            'acronym' => 'RFU',
+            'region' => 'NCR',
+            'island' => 'Luzon',
+            'status' => 'active',
+        ]);
+
+        $coreAdmin = User::factory()->create([
+            'user_type' => 'Core Admin',
+            'status' => 'active',
+        ]);
+
+        $regionalAdmin = User::factory()->create([
+            'user_type' => 'Regional Admin',
+            'status' => 'active',
+            'region' => 'NCR',
+        ]);
+        $regionalAdmin->assignedSchools()->attach($school->id);
+
+        $studentLeader = User::factory()->create([
+            'user_type' => 'Student Leader',
+            'status' => 'active',
+            'university' => $school->name,
+            'region' => 'NCR',
+        ]);
+
+        $student = User::factory()->create([
+            'user_type' => 'Student',
+            'status' => 'pending',
+            'university' => $school->name,
+            'region' => 'NCR',
+        ]);
+
+        // 1. Student Leader: dropdown hidden (availableRoles is empty) and only sees Students
+        $this->actingAs($studentLeader)
+            ->get(route('verification.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('scope.availableRoles', [])
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $student->id)
+            );
+
+        // 2. Regional Admin: dropdown has [Student Leader, Student] and filters accurately
+        $this->actingAs($regionalAdmin)
+            ->get(route('verification.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('scope.availableRoles', ['Student Leader', 'Student'])
+                ->has('users.data', 2)
+            );
+
+        $this->actingAs($regionalAdmin)
+            ->get(route('verification.index', ['role' => 'Student Leader']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.role', 'Student Leader')
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $studentLeader->id)
+            );
+
+        $this->actingAs($regionalAdmin)
+            ->get(route('verification.index', ['role' => 'Student']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.role', 'Student')
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $student->id)
+            );
+
+        // Regional Admin requesting Regional Admin role is ignored/reset to all
+        $this->actingAs($regionalAdmin)
+            ->get(route('verification.index', ['role' => 'Regional Admin']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.role', 'all')
+                ->has('users.data', 2)
+            );
+
+        // 3. Core Admin: dropdown has [Regional Admin, Student Leader, Student] and filters accurately
+        $this->actingAs($coreAdmin)
+            ->get(route('verification.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('scope.availableRoles', ['Regional Admin', 'Student Leader', 'Student'])
+                ->has('users.data', 3)
+            );
+
+        $this->actingAs($coreAdmin)
+            ->get(route('verification.index', ['role' => 'Regional Admin']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.role', 'Regional Admin')
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $regionalAdmin->id)
+            );
     }
 }

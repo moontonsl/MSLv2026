@@ -28,9 +28,27 @@ class StudentVerificationController extends Controller
 
         $tab = $request->string('tab', 'all')->toString();
         $schoolFilter = trim((string) $request->input('school', ''));
+        $availableRoles = $this->availableRoleFilters($actor);
+        $roleFilter = trim((string) $request->input('role', 'all'));
+        if ($roleFilter !== 'all' && ! in_array($roleFilter, $availableRoles, true)) {
+            $roleFilter = 'all';
+        }
 
         $baseQuery = $this->scopedStudentsQuery($actor, $scopeData);
         $query = clone $baseQuery;
+
+        if ($roleFilter !== 'all') {
+            if ($roleFilter === 'Student Leader') {
+                $query->whereIn('user_type', ['Student Leader', 'SL']);
+            } elseif ($roleFilter === 'Student') {
+                $query->where(function (Builder $q) {
+                    $q->where('user_type', 'Student')
+                        ->orWhereNull('user_type');
+                });
+            } else {
+                $query->where('user_type', $roleFilter);
+            }
+        }
 
         if ($schoolFilter !== '') {
             $query->where('university', $schoolFilter);
@@ -112,6 +130,7 @@ class StudentVerificationController extends Controller
                 'search' => $request->input('search', ''),
                 'tab' => $tab,
                 'school' => $schoolFilter,
+                'role' => $roleFilter,
             ],
             'stats' => $stats,
             'scope' => [
@@ -120,6 +139,7 @@ class StudentVerificationController extends Controller
                 'regions' => $scopeData['regions'],
                 'schools' => $scopeData['assigned_schools'],
                 'availableSchools' => $availableSchools,
+                'availableRoles' => $availableRoles,
                 'isAllSchools' => $scopeData['is_all_schools'],
                 'includesUncoveredRegionSchools' => $actor->user_type === 'Regional Admin' && ! empty($scopeData['regions']),
             ],
@@ -381,14 +401,45 @@ class StudentVerificationController extends Controller
         return $query->whereIn('university', $scopeData['assigned_schools']);
     }
 
+    /**
+     * Role filter dropdown options visible to the current verifier.
+     *
+     * @return array<int, string>
+     */
+    private function availableRoleFilters(User $actor): array
+    {
+        if ($actor->isCoreAdmin()) {
+            return ['Regional Admin', 'Student Leader', 'Student'];
+        }
+
+        if ($actor->user_type === 'Regional Admin') {
+            return ['Student Leader', 'Student'];
+        }
+
+        return [];
+    }
+
     private function scopedStudentsQuery(User $actor, array $scopeData): Builder
     {
         $query = User::query()
-            ->whereKeyNot($actor->id)
-            ->where(function (Builder $q) {
+            ->whereKeyNot($actor->id);
+
+        if ($actor->isCoreAdmin()) {
+            $query->where(function (Builder $q) {
+                $q->whereIn('user_type', ['Student', 'Student Leader', 'SL', 'Regional Admin'])
+                    ->orWhereNull('user_type');
+            });
+        } elseif ($actor->user_type === 'Regional Admin') {
+            $query->where(function (Builder $q) {
+                $q->whereIn('user_type', ['Student', 'Student Leader', 'SL'])
+                    ->orWhereNull('user_type');
+            });
+        } else {
+            $query->where(function (Builder $q) {
                 $q->where('user_type', 'Student')
                     ->orWhereNull('user_type');
             });
+        }
 
         $this->applyScopeFilter($query, $actor, $scopeData);
 

@@ -183,11 +183,12 @@ export default function VerificationIndex({
     users,
     filters = {},
     stats = {},
-    scope = { role: '', schools: [], availableSchools: [], isAllSchools: false },
+    scope = { role: '', schools: [], availableSchools: [], availableRoles: [], isAllSchools: false },
 }) {
     const { flash } = usePage().props;
     const [search, setSearch] = useState(filters.search ?? '');
     const [selectedSchool, setSelectedSchool] = useState(filters.school ?? '');
+    const [selectedRole, setSelectedRole] = useState(filters.role ?? 'all');
     const activeTab = filters.tab ?? 'all';
     const items = users?.data ?? [];
     const searchInputRef = useRef(null);
@@ -243,6 +244,7 @@ export default function VerificationIndex({
                 search: nextParams.search || undefined,
                 tab: nextParams.tab || 'all',
                 school: nextParams.school || undefined,
+                role: nextParams.role && nextParams.role !== 'all' ? nextParams.role : undefined,
             },
             {
                 preserveState: true,
@@ -254,21 +256,26 @@ export default function VerificationIndex({
 
     const submitSearch = (event) => {
         event.preventDefault();
-        applyFilters({ search, tab: activeTab, school: selectedSchool });
+        applyFilters({ search, tab: activeTab, school: selectedSchool, role: selectedRole });
     };
 
     const handleTabChange = (newTab) => {
-        applyFilters({ search, tab: newTab, school: selectedSchool });
+        applyFilters({ search, tab: newTab, school: selectedSchool, role: selectedRole });
     };
 
     const handleSchoolFilterChange = (newSchool) => {
         setSelectedSchool(newSchool);
-        applyFilters({ search, tab: activeTab, school: newSchool });
+        applyFilters({ search, tab: activeTab, school: newSchool, role: selectedRole });
+    };
+
+    const handleRoleFilterChange = (newRole) => {
+        setSelectedRole(newRole);
+        applyFilters({ search, tab: activeTab, school: selectedSchool, role: newRole });
     };
 
     const clearSearch = () => {
         setSearch('');
-        applyFilters({ search: '', tab: activeTab, school: selectedSchool });
+        applyFilters({ search: '', tab: activeTab, school: selectedSchool, role: selectedRole });
     };
 
     const openReview = (student) => {
@@ -531,6 +538,22 @@ export default function VerificationIndex({
                                     <option value="blocked">Blocked</option>
                                     <option value="inactive">Inactive</option>
                                 </select>
+
+                                {scope.availableRoles?.length > 0 && (
+                                    <select
+                                        value={selectedRole}
+                                        onChange={(e) => handleRoleFilterChange(e.target.value)}
+                                        aria-label="Filter by role"
+                                        className="min-h-[38px] rounded-xl border border-white/10 bg-[#141418] px-3 py-1.5 text-xs font-semibold text-gray-200 focus:border-amber-400/60 focus:outline-none"
+                                    >
+                                        <option value="all">All Roles</option>
+                                        {scope.availableRoles.map((roleOption) => (
+                                            <option key={roleOption} value={roleOption}>
+                                                {roleOption}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
 
                                 {scope.availableSchools?.length > 1 && (
                                     <select
