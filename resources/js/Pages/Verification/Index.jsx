@@ -555,7 +555,7 @@ export default function VerificationIndex({
                                     </select>
                                 )}
 
-                                {scope.availableSchools?.length > 1 && (
+                                {(scope.isAllSchools || scope.role === 'Regional Admin' || scope.availableSchools?.length > 1) && (
                                     <select
                                         value={selectedSchool}
                                         onChange={(e) => handleSchoolFilterChange(e.target.value)}
@@ -563,7 +563,7 @@ export default function VerificationIndex({
                                         className="min-h-[38px] max-w-[210px] rounded-xl border border-white/10 bg-[#141418] px-3 py-1.5 text-xs font-semibold text-gray-200 focus:border-amber-400/60 focus:outline-none"
                                     >
                                         <option value="">All Campuses</option>
-                                        {scope.availableSchools.map((school) => (
+                                        {(scope.availableSchools ?? []).map((school) => (
                                             <option key={school} value={school}>
                                                 {school}
                                             </option>
