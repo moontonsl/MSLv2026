@@ -294,6 +294,7 @@ class StudentVerificationController extends Controller
                 ->map(fn ($name) => trim((string) $name))
                 ->filter()
                 ->unique()
+                ->sort(SORT_NATURAL | SORT_FLAG_CASE)
                 ->values()
                 ->all();
 

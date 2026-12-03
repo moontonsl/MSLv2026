@@ -641,7 +641,14 @@ export default function VerificationIndex({
                                     >
                                         <option value="">All Campuses</option>
                                         {scope.role === 'Regional Admin' ? (
-                                            <option value="__assigned__">Assigned Campuses</option>
+                                            <>
+                                                <option value="__assigned__">Assigned Campuses</option>
+                                                {(scope.schools ?? []).map((school) => (
+                                                    <option key={school} value={school}>
+                                                        {school}
+                                                    </option>
+                                                ))}
+                                            </>
                                         ) : (
                                             (scope.availableSchools ?? []).map((school) => (
                                                 <option key={school} value={school}>
