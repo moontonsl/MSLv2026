@@ -1,4 +1,5 @@
 import MainLayout from '@/Layouts/MainLayout';
+import AttachmentPreviewModal from '@/Pages/SL-Admin/modals/AttachmentPreviewModal';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
@@ -8,6 +9,7 @@ import {
     CheckCircle2,
     CheckSquare,
     Clock,
+    Copy,
     ExternalLink,
     Eye,
     FileCheck2,
@@ -16,6 +18,7 @@ import {
     GraduationCap,
     LoaderCircle,
     Mail,
+    Mars,
     Phone,
     RefreshCw,
     RotateCcw,
@@ -27,6 +30,7 @@ import {
     UserRound,
     Users,
     UserX,
+    Venus,
     X,
     XCircle,
     ZoomIn,
@@ -44,6 +48,32 @@ function formatDate(value) {
         hour: '2-digit',
         minute: '2-digit',
     });
+}
+
+function formatShortDate(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-US');
+}
+
+function computeValidityDate(verifiedValue) {
+    if (!verifiedValue) return '—';
+    const d = new Date(verifiedValue);
+    if (Number.isNaN(d.getTime())) return '—';
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toLocaleDateString('en-US');
+}
+
+function ProfileDetailCard({ label, value }) {
+    return (
+        <div className="rounded-xl bg-[#141417] px-3.5 py-2.5">
+            <div className="text-xs leading-5 text-gray-400">{label}</div>
+            <div className="mt-0.5 break-words text-sm font-semibold leading-5 text-gray-100">
+                {value || '—'}
+            </div>
+        </div>
+    );
 }
 
 function timeAgo(dateString) {
@@ -206,19 +236,15 @@ export default function VerificationIndex({
 
     // Review modal state
     const [selectedStudent, setSelectedStudent] = useState(null);
-    const [mobileTab, setMobileTab] = useState('info');
-    const [docZoom, setDocZoom] = useState(100);
+    const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
+    const [copiedUsername, setCopiedUsername] = useState(false);
+    const [showBlockModal, setShowBlockModal] = useState(false);
+    const [blockReason, setBlockReason] = useState('');
     const [showRejectModal, setShowRejectModal] = useState(false);
     const [rejectionReason, setRejectionReason] = useState('');
     const [rejectionChecklist, setRejectionChecklist] = useState([]);
     const [isProcessing, setIsProcessing] = useState(false);
     const [bannerMessage, setBannerMessage] = useState(flash?.success || '');
-    const [auditChecks, setAuditChecks] = useState({
-        nameMatches: false,
-        schoolMatches: false,
-        validTerm: false,
-        clearDoc: false,
-    });
 
     useEffect(() => {
         if (flash?.success) {
@@ -280,22 +306,73 @@ export default function VerificationIndex({
 
     const openReview = (student) => {
         setSelectedStudent(student);
-        setMobileTab('info');
-        setDocZoom(100);
+        setIsAttachmentOpen(false);
+        setCopiedUsername(false);
+        setShowBlockModal(false);
+        setBlockReason('');
         setShowRejectModal(false);
         setRejectionReason('');
         setRejectionChecklist([]);
-        setAuditChecks({
-            nameMatches: false,
-            schoolMatches: false,
-            validTerm: false,
-            clearDoc: false,
-        });
     };
 
     const closeReview = () => {
         setSelectedStudent(null);
+        setIsAttachmentOpen(false);
+        setShowBlockModal(false);
         setShowRejectModal(false);
+    };
+
+    const handleCopyUsername = async (handle) => {
+        if (!handle || typeof navigator === 'undefined' || !navigator.clipboard) return;
+        try {
+            await navigator.clipboard.writeText(handle);
+            setCopiedUsername(true);
+            setTimeout(() => setCopiedUsername(false), 1800);
+        } catch {
+            // ignore clipboard errors
+        }
+    };
+
+    const handleRenew = (student) => {
+        if (!student || isProcessing) return;
+        setIsProcessing(true);
+
+        router.post(
+            route('verification.renew', student.id),
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    closeReview();
+                },
+                onFinish: () => {
+                    setIsProcessing(false);
+                },
+            }
+        );
+    };
+
+    const handleConfirmBlock = (event) => {
+        event.preventDefault();
+        if (!selectedStudent || isProcessing) return;
+
+        setIsProcessing(true);
+
+        router.post(
+            route('verification.block', selectedStudent.id),
+            {
+                reason: blockReason.trim() || null,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    closeReview();
+                },
+                onFinish: () => {
+                    setIsProcessing(false);
+                },
+            }
+        );
     };
 
     const handleApprove = (student) => {
@@ -815,289 +892,316 @@ export default function VerificationIndex({
             {selectedStudent &&
                 typeof document !== 'undefined' &&
                 createPortal(
-                    <div
-                        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-3 backdrop-blur-md sm:p-6"
-                        role="dialog"
-                        aria-modal="true"
-                        onClick={(e) => {
-                            if (e.target === e.currentTarget && !isProcessing) closeReview();
-                        }}
-                    >
-                        <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-amber-400/30 bg-[#0f0f12] shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
-                            {/* Modal Header */}
-                            <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#141418] px-5 py-4">
-                                <div className="min-w-0">
-                                    <h2 className="truncate text-base font-bold text-white sm:text-lg">
-                                        Verify Student: {selectedStudent.name}
-                                    </h2>
-                                    <p className="truncate text-xs text-gray-400">
-                                        {selectedStudent.university || 'No school listed'} · Submitted{' '}
-                                        {formatDate(selectedStudent.updated_at || selectedStudent.created_at)}
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={closeReview}
-                                    disabled={isProcessing}
-                                    className="rounded-lg p-1.5 text-gray-400 hover:bg-white/10 hover:text-white"
-                                    aria-label="Close review modal"
-                                >
-                                    <X className="h-5 w-5" />
-                                </button>
-                            </div>
+                    (() => {
+                        const modalBadge = getStatusBadge(selectedStudent.status);
+                        const ModalBadgeIcon = modalBadge.icon;
+                        const modalAvatarUrl = resolveAvatarUrl(selectedStudent.ml_avatar);
+                        const modalDisplayName =
+                            selectedStudent.name ||
+                            `${selectedStudent.first_name ?? ''} ${selectedStudent.surname ?? ''}`.trim() ||
+                            'Unnamed Student';
+                        const modalGender = (selectedStudent.gender || 'male').toLowerCase();
+                        const ModalGenderIcon = modalGender === 'female' ? Venus : Mars;
+                        const modalHandle = `@${selectedStudent.username || (selectedStudent.ml_ign ? selectedStudent.ml_ign.toLowerCase() : 'student')}`;
+                        const modalCover = selectedStudent.profile_background || '/profile-background.jpg';
+                        const isPendingOrRenewal = ['pending', 'pending-review'].includes(selectedStudent.status);
+                        const verifiedTimestamp =
+                            selectedStudent.status === 'active'
+                                ? selectedStudent.renewal_approved_at || selectedStudent.email_verified_at || selectedStudent.updated_at
+                                : null;
 
-                            {/* Mobile Tab Switcher */}
-                            <div className="grid grid-cols-2 border-b border-white/10 bg-[#121216] p-1.5 lg:hidden">
-                                <button
-                                    type="button"
-                                    onClick={() => setMobileTab('info')}
-                                    className={`rounded-lg py-2 text-xs font-bold ${
-                                        mobileTab === 'info' ? 'bg-amber-400 text-black' : 'text-gray-400'
-                                    }`}
-                                >
-                                    Student Profile
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setMobileTab('doc')}
-                                    className={`rounded-lg py-2 text-xs font-bold ${
-                                        mobileTab === 'doc' ? 'bg-amber-400 text-black' : 'text-gray-400'
-                                    }`}
-                                >
-                                    COR Document
-                                </button>
-                            </div>
-
-                            {/* Modal Body */}
-                            <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
-                                {/* Left: Student Info & Audit Checklist */}
-                                <div
-                                    className={`space-y-5 border-b border-white/10 p-5 lg:col-span-5 lg:overflow-y-auto lg:border-b-0 lg:border-r ${
-                                        mobileTab === 'doc' ? 'hidden lg:block' : 'block'
-                                    }`}
-                                >
-                                    <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4 text-xs">
-                                        <h3 className="font-bold uppercase tracking-wider text-amber-400">
-                                            Student Information
-                                        </h3>
-                                        <div className="grid grid-cols-1 gap-2.5">
-                                            <div className="flex items-start gap-2.5">
-                                                <UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-500" />
-                                                <div>
-                                                    <span className="text-gray-500">Full Name / Username</span>
-                                                    <p className="font-semibold text-white">
-                                                        {selectedStudent.name} (@{selectedStudent.username || '—'})
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            <div className="flex items-start gap-2.5">
-                                                <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-500" />
-                                                <div className="min-w-0">
-                                                    <span className="text-gray-500">Email</span>
-                                                    <p className="break-all font-semibold text-white">
-                                                        {selectedStudent.email || '—'}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            <div className="flex items-start gap-2.5">
-                                                <GraduationCap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-500" />
-                                                <div>
-                                                    <span className="text-gray-500">School / Course / Year</span>
-                                                    <p className="font-semibold text-white">
-                                                        {selectedStudent.university || '—'}
-                                                    </p>
-                                                    <p className="text-gray-400">
-                                                        {[selectedStudent.course, selectedStudent.year_level].filter(Boolean).join(' · ') || '—'}
-                                                    </p>
-                                                    {selectedStudent.studentId && (
-                                                        <p className="font-mono text-[11px] text-amber-300">
-                                                            Student ID: {selectedStudent.studentId}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <div className="flex items-start gap-2.5">
-                                                <Gamepad2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-500" />
-                                                <div>
-                                                    <span className="text-gray-500">MLBB Account</span>
-                                                    <p className="font-semibold text-white">
-                                                        {selectedStudent.ml_ign || '—'}
-                                                    </p>
-                                                    <p className="font-mono text-[11px] text-gray-400">
-                                                        UID: {selectedStudent.ml_id || '—'} · Server: {selectedStudent.ml_server || '—'}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            {selectedStudent.contact_number && (
-                                                <div className="flex items-start gap-2.5">
-                                                    <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-500" />
-                                                    <div>
-                                                        <span className="text-gray-500">Contact</span>
-                                                        <p className="font-semibold text-white">
-                                                            {selectedStudent.contact_number}
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Quick Audit Checklist */}
-                                    <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.02] p-4 text-xs">
-                                        <h3 className="font-bold uppercase tracking-wider text-gray-300">
-                                            Verification Checklist
-                                        </h3>
-                                        {[
-                                            { key: 'nameMatches', label: 'Applicant name matches School ID / COR' },
-                                            { key: 'schoolMatches', label: 'School / University matches submitted document' },
-                                            { key: 'validTerm', label: 'Enrolled for current academic term' },
-                                            { key: 'clearDoc', label: 'Document is clear and untampered' },
-                                        ].map((item) => {
-                                            const checked = auditChecks[item.key];
-                                            return (
-                                                <button
-                                                    key={item.key}
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setAuditChecks((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
-                                                    }
-                                                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5"
-                                                >
-                                                    {checked ? (
-                                                        <CheckSquare className="h-4 w-4 shrink-0 text-emerald-400" />
-                                                    ) : (
-                                                        <Square className="h-4 w-4 shrink-0 text-gray-500" />
-                                                    )}
-                                                    <span className={checked ? 'text-white' : 'text-gray-400'}>
-                                                        {item.label}
-                                                    </span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-
-                                {/* Right: Document Viewer */}
-                                <div
-                                    className={`flex flex-col bg-[#09090b] p-5 lg:col-span-7 ${
-                                        mobileTab === 'info' ? 'hidden lg:flex' : 'flex'
-                                    }`}
-                                >
-                                    <div className="mb-3 flex items-center justify-between gap-2">
-                                        <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-300">
-                                            <FileText className="h-4 w-4 text-amber-400" />
-                                            Proof of Enrollment / COR
-                                        </span>
-                                        {proofUrl && (
-                                            <div className="flex items-center gap-1.5">
-                                                {!isPdf(proofUrl) && (
-                                                    <>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setDocZoom((z) => Math.max(50, z - 25))}
-                                                            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-gray-300 hover:text-white"
-                                                            title="Zoom out"
-                                                        >
-                                                            <ZoomOut className="h-3.5 w-3.5" />
-                                                        </button>
-                                                        <span className="px-1 font-mono text-[11px] text-gray-400">
-                                                            {docZoom}%
-                                                        </span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setDocZoom((z) => Math.min(250, z + 25))}
-                                                            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-gray-300 hover:text-white"
-                                                            title="Zoom in"
-                                                        >
-                                                            <ZoomIn className="h-3.5 w-3.5" />
-                                                        </button>
-                                                    </>
-                                                )}
-                                                <a
-                                                    href={proofUrl}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-white/10"
-                                                >
-                                                    Open
-                                                    <ExternalLink className="h-3 w-3" />
-                                                </a>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="flex min-h-[320px] flex-1 items-center justify-center overflow-auto rounded-xl border border-white/10 bg-black/60 p-3">
-                                        {!proofUrl ? (
-                                            <div className="text-center text-xs text-gray-500">
-                                                <FileText className="mx-auto mb-2 h-8 w-8 text-gray-600" />
-                                                No Proof of Enrollment / COR uploaded by this student.
-                                            </div>
-                                        ) : isPdf(proofUrl) ? (
-                                            <iframe
-                                                src={proofUrl}
-                                                title="Proof of Enrollment PDF"
-                                                className="h-[420px] w-full rounded-lg bg-white"
-                                            />
-                                        ) : (
-                                            <img
-                                                src={proofUrl}
-                                                alt="Proof of Enrollment"
-                                                style={{ width: `${docZoom}%` }}
-                                                className="max-w-none rounded-lg object-contain transition-all"
-                                            />
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Modal Footer Actions */}
-                            <div className="flex flex-col-reverse gap-2.5 border-t border-white/10 bg-[#141418] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                                {['pending', 'pending-review'].includes(selectedStudent.status) ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowRejectModal(true)}
-                                        disabled={isProcessing}
-                                        className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 text-xs font-bold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
-                                    >
-                                        <XCircle className="h-4 w-4" />
-                                        Reject Application
-                                    </button>
-                                ) : (
-                                    <span className="text-xs text-gray-400">
-                                        Current Status:{' '}
-                                        <strong className="uppercase text-white">
-                                            {getStatusBadge(selectedStudent.status).label}
-                                        </strong>
-                                    </span>
-                                )}
-
-                                <div className="flex items-center gap-2.5">
+                        return (
+                            <div
+                                className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-6"
+                                role="dialog"
+                                aria-modal="true"
+                                aria-labelledby="student-profile-modal-title"
+                                onMouseDown={(e) => {
+                                    if (e.target === e.currentTarget && !isProcessing && !isAttachmentOpen && !showBlockModal && !showRejectModal) {
+                                        closeReview();
+                                    }
+                                }}
+                            >
+                                <div className="relative grid max-h-[calc(100dvh-1.5rem)] w-full max-w-[1160px] gap-4 overflow-y-auto rounded-2xl bg-[#0B0B0B] p-4 shadow-2xl ring-1 ring-white/15 sm:max-h-[calc(100dvh-3rem)] sm:gap-6 sm:rounded-3xl sm:p-6 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] lg:items-start lg:overflow-hidden">
+                                    {/* Close Button */}
                                     <button
                                         type="button"
                                         onClick={closeReview}
                                         disabled={isProcessing}
-                                        className="min-h-[42px] flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-xs font-bold text-gray-300 hover:bg-white/10 sm:flex-none"
+                                        aria-label="Close student profile"
+                                        className="absolute right-5 top-5 z-10 rounded-lg bg-black/60 p-2 text-gray-300 transition hover:bg-white/10 hover:text-white"
                                     >
-                                        Close
+                                        <X className="h-5 w-5" />
                                     </button>
-                                    {['pending', 'pending-review'].includes(selectedStudent.status) && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleApprove(selectedStudent)}
-                                            disabled={isProcessing}
-                                            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-xs font-bold text-black shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50 sm:flex-none"
+
+                                    {/* Left Profile Card */}
+                                    <aside className="overflow-hidden rounded-2xl border border-white/10 bg-[#0B0B0B] pb-6">
+                                        <div
+                                            className="flex min-h-[240px] flex-col items-center justify-end bg-cover bg-center px-5 pb-5 pt-12 text-center"
+                                            style={{
+                                                backgroundImage: `linear-gradient(180deg, rgba(11,11,11,0.12) 0%, rgba(11,11,11,0.75) 68%, rgba(11,11,11,1) 100%), url("${modalCover}")`,
+                                            }}
                                         >
-                                            {isProcessing ? (
-                                                <LoaderCircle className="h-4 w-4 animate-spin" />
-                                            ) : (
-                                                <Check className="h-4 w-4 stroke-[3]" />
+                                            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl border-[2.5px] border-[#F2C21A]/80 bg-[#141417] shadow-lg sm:h-28 sm:w-28">
+                                                {modalAvatarUrl ? (
+                                                    <img
+                                                        src={modalAvatarUrl}
+                                                        alt={modalDisplayName}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <ModalGenderIcon className="h-12 w-12 text-[#F2C21A]" />
+                                                )}
+                                            </div>
+
+                                            <div className="mt-3.5 flex max-w-full items-center justify-center gap-1.5">
+                                                <h2
+                                                    className="truncate text-xl font-extrabold leading-tight text-[#F2C21A] sm:text-2xl"
+                                                    title={modalDisplayName}
+                                                >
+                                                    {modalDisplayName}
+                                                </h2>
+                                                <ModalGenderIcon className="h-4 w-4 shrink-0 text-[#F2C21A]" />
+                                            </div>
+
+                                            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-gray-400">
+                                                <span>{modalHandle}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCopyUsername(modalHandle)}
+                                                    title="Copy username"
+                                                    className="inline-flex items-center text-gray-400 transition hover:text-white"
+                                                >
+                                                    {copiedUsername ? (
+                                                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                                                    ) : (
+                                                        <Copy className="h-3.5 w-3.5" />
+                                                    )}
+                                                </button>
+                                                <span
+                                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${modalBadge.className}`}
+                                                >
+                                                    <ModalBadgeIcon className="h-3 w-3" />
+                                                    {modalBadge.label}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2.5 px-5 pt-3">
+                                            <ProfileDetailCard label="Role" value={selectedStudent.user_type || 'Student'} />
+                                            <ProfileDetailCard label="MLBB ID" value={selectedStudent.ml_id || '—'} />
+                                            <ProfileDetailCard label="Server" value={selectedStudent.ml_server || '—'} />
+                                            <ProfileDetailCard label="IGN" value={selectedStudent.ml_ign || '—'} />
+                                        </div>
+                                    </aside>
+
+                                    {/* Right Student Information Card */}
+                                    <section className="min-w-0 rounded-2xl border border-white/10 bg-[#0B0B0B] py-6 sm:py-8 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
+                                        <div className="border-b border-white/10 px-5 pb-4 sm:px-8">
+                                            <h1
+                                                id="student-profile-modal-title"
+                                                className="pr-10 text-xl font-extrabold text-white sm:text-2xl"
+                                            >
+                                                Student Information
+                                            </h1>
+                                        </div>
+
+                                        <div className="space-y-6 px-5 pt-6 sm:px-8">
+                                            {/* School Information & Contact Details */}
+                                            <div className="grid gap-6 md:grid-cols-2">
+                                                <div className="space-y-3">
+                                                    <h3 className="text-base font-bold text-[#F2C21A]">
+                                                        School Information
+                                                    </h3>
+                                                    <div className="space-y-2.5">
+                                                        <ProfileDetailCard label="School" value={selectedStudent.university || '—'} />
+                                                        <ProfileDetailCard label="Year Level" value={selectedStudent.year_level || '—'} />
+                                                        <ProfileDetailCard label="Course" value={selectedStudent.course || '—'} />
+                                                    </div>
+                                                </div>
+
+                                                <div className="space-y-3">
+                                                    <h3 className="text-base font-bold text-[#F2C21A]">
+                                                        Contact Details
+                                                    </h3>
+                                                    <div className="space-y-2.5">
+                                                        <ProfileDetailCard label="Email" value={selectedStudent.email || '—'} />
+                                                        <ProfileDetailCard label="Phone" value={selectedStudent.contact_number || '—'} />
+                                                        <ProfileDetailCard label="Student ID" value={selectedStudent.studentId || '—'} />
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Verification Details */}
+                                            <div className="border-t border-white/10 pt-5">
+                                                <h3 className="text-base font-bold text-[#F2C21A]">
+                                                    Verification Details
+                                                </h3>
+                                                <div className="mt-3 grid grid-cols-2 gap-3 xl:grid-cols-4">
+                                                    <ProfileDetailCard
+                                                        label="Joined"
+                                                        value={formatShortDate(selectedStudent.created_at)}
+                                                    />
+                                                    <ProfileDetailCard
+                                                        label="Verified by"
+                                                        value={
+                                                            selectedStudent.status === 'active'
+                                                                ? scope.role || 'Verified'
+                                                                : isPendingOrRenewal
+                                                                  ? 'Awaiting review'
+                                                                  : '—'
+                                                        }
+                                                    />
+                                                    <ProfileDetailCard
+                                                        label="Verified on"
+                                                        value={formatShortDate(verifiedTimestamp)}
+                                                    />
+                                                    <ProfileDetailCard
+                                                        label="Validity"
+                                                        value={computeValidityDate(verifiedTimestamp)}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* View Attachment Button */}
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsAttachmentOpen(true)}
+                                                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#F2C21A]/80 bg-transparent px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#F2C21A]/10"
+                                            >
+                                                <FileText className="h-4 w-4 text-[#F2C21A]" />
+                                                View Attachment
+                                            </button>
+
+                                            {/* Action Buttons: Verify | Renew | Block User */}
+                                            <div className="grid gap-3 sm:grid-cols-3">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleApprove(selectedStudent)}
+                                                    disabled={isProcessing || !isPendingOrRenewal}
+                                                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-500/80 bg-emerald-600/35 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-600/50 disabled:cursor-not-allowed disabled:opacity-45"
+                                                >
+                                                    {isProcessing ? (
+                                                        <LoaderCircle className="h-4 w-4 animate-spin" />
+                                                    ) : null}
+                                                    {selectedStudent.status === 'active' ? 'Verified' : 'Verify'}
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRenew(selectedStudent)}
+                                                    disabled={isProcessing || selectedStudent.status === 'renewal-required'}
+                                                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#F2C21A]/75 bg-[#F2C21A]/25 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#F2C21A]/40 disabled:cursor-not-allowed disabled:opacity-45"
+                                                >
+                                                    Renew
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowBlockModal(true)}
+                                                    disabled={isProcessing || selectedStudent.status === 'blocked'}
+                                                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-red-500 bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-45"
+                                                >
+                                                    {selectedStudent.status === 'blocked' ? 'Blocked' : 'Block User'}
+                                                </button>
+                                            </div>
+
+                                            {isPendingOrRenewal && (
+                                                <div className="flex justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowRejectModal(true)}
+                                                        disabled={isProcessing}
+                                                        className="text-xs font-semibold text-red-400 underline-offset-4 hover:text-red-300 hover:underline disabled:opacity-50"
+                                                    >
+                                                        Reject Application with Checklist
+                                                    </button>
+                                                </div>
                                             )}
-                                            Approve &amp; Verify
-                                        </button>
-                                    )}
+                                        </div>
+                                    </section>
                                 </div>
+
+                                <AttachmentPreviewModal
+                                    isOpen={isAttachmentOpen}
+                                    onClose={() => setIsAttachmentOpen(false)}
+                                    student={{
+                                        ...selectedStudent,
+                                        campus: selectedStudent.university,
+                                        yearLevel: selectedStudent.year_level,
+                                    }}
+                                />
                             </div>
-                        </div>
+                        );
+                    })(),
+                    document.body
+                )}
+
+            {/* BLOCK USER CONFIRMATION MODAL */}
+            {showBlockModal &&
+                selectedStudent &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+                        role="dialog"
+                        aria-modal="true"
+                    >
+                        <form
+                            onSubmit={handleConfirmBlock}
+                            className="w-full max-w-md rounded-2xl border border-red-500/30 bg-[#121216] p-5 shadow-2xl sm:p-6"
+                        >
+                            <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
+                                <div className="flex items-center gap-2 text-red-400">
+                                    <AlertTriangle className="h-5 w-5" />
+                                    <h3 className="text-base font-bold text-white">Block User</h3>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowBlockModal(false)}
+                                    className="rounded-lg p-1 text-gray-400 hover:text-white"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+
+                            <p className="mb-3 text-xs text-gray-400">
+                                Are you sure you want to block{' '}
+                                <strong className="text-white">{selectedStudent.name}</strong>? They will not be able to log in until unblocked.
+                            </p>
+
+                            <div className="mb-5">
+                                <label className="mb-1.5 block text-xs font-bold uppercase text-gray-300">
+                                    Reason (Optional)
+                                </label>
+                                <textarea
+                                    rows={3}
+                                    value={blockReason}
+                                    onChange={(e) => setBlockReason(e.target.value)}
+                                    placeholder="State the reason for blocking this account..."
+                                    className="w-full rounded-xl border border-white/10 bg-[#0b0b0e] p-3 text-xs text-white placeholder:text-gray-500 focus:border-red-400/60 focus:outline-none"
+                                />
+                            </div>
+
+                            <div className="flex justify-end gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowBlockModal(false)}
+                                    disabled={isProcessing}
+                                    className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-gray-300 hover:bg-white/10"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isProcessing}
+                                    className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
+                                >
+                                    {isProcessing && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+                                    Confirm Block
+                                </button>
+                            </div>
+                        </form>
                     </div>,
                     document.body
                 )}

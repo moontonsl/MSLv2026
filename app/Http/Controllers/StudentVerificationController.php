@@ -190,6 +190,41 @@ class StudentVerificationController extends Controller
         return back()->with('success', "Application for {$user->name} has been rejected.");
     }
 
+    public function renew(Request $request, User $user): RedirectResponse
+    {
+        $actor = $this->authorizeVerifier($request);
+        $this->ensureUserInScope($actor, $user);
+
+        $user->status = 'renewal-required';
+        $user->renewal_requested_at = now();
+        $user->renewal_submitted_at = null;
+        $user->renewal_approved_at = null;
+        $user->renewal_requirements = ['document'];
+        $user->rejection_reason = null;
+        $user->rejection_checklist = null;
+        $user->save();
+
+        return back()->with('success', "Account for {$user->name} has been marked for renewal.");
+    }
+
+    public function block(Request $request, User $user): RedirectResponse
+    {
+        $actor = $this->authorizeVerifier($request);
+        $this->ensureUserInScope($actor, $user);
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $user->status = 'blocked';
+        if (! empty($validated['reason'])) {
+            $user->rejection_reason = trim($validated['reason']);
+        }
+        $user->save();
+
+        return back()->with('success', "Account for {$user->name} has been blocked.");
+    }
+
     private function authorizeVerifier(Request $request): User
     {
         $user = $request->user();
@@ -328,7 +363,7 @@ class StudentVerificationController extends Controller
         ];
     }
 
-    private function ensureTargetInScope(User $actor, User $target): void
+    private function ensureUserInScope(User $actor, User $target): array
     {
         $scopeData = $this->resolveScope($actor);
 
@@ -345,6 +380,13 @@ class StudentVerificationController extends Controller
                 'You are only authorized to verify students under your assigned school or uncovered schools in your region.'
             );
         }
+
+        return $scopeData;
+    }
+
+    private function ensureTargetInScope(User $actor, User $target): void
+    {
+        $scopeData = $this->ensureUserInScope($actor, $target);
 
         abort_unless(
             $this->pendingUsersQuery($actor, $scopeData)->whereKey($target->id)->exists(),
@@ -463,6 +505,9 @@ class StudentVerificationController extends Controller
             'ml_ign',
             'ml_avatar',
             'ml_rank',
+            'profile_background',
+            'email_verified_at',
+            'renewal_approved_at',
             'gender',
             'contact_number',
             'facebook_link',
