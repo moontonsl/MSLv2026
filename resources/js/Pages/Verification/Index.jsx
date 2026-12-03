@@ -640,14 +640,15 @@ export default function VerificationIndex({
                                         className="min-h-[38px] max-w-[210px] rounded-xl border border-white/10 bg-[#141418] px-3 py-1.5 text-xs font-semibold text-gray-200 focus:border-amber-400/60 focus:outline-none"
                                     >
                                         <option value="">All Campuses</option>
-                                        {scope.role === 'Regional Admin' && (
+                                        {scope.role === 'Regional Admin' ? (
                                             <option value="__assigned__">Assigned Campuses</option>
+                                        ) : (
+                                            (scope.availableSchools ?? []).map((school) => (
+                                                <option key={school} value={school}>
+                                                    {school}
+                                                </option>
+                                            ))
                                         )}
-                                        {(scope.availableSchools ?? []).map((school) => (
-                                            <option key={school} value={school}>
-                                                {school}
-                                            </option>
-                                        ))}
                                     </select>
                                 )}
                             </div>
