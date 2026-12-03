@@ -1,5 +1,6 @@
 import MainLayout from '@/Layouts/MainLayout';
 import AttachmentPreviewModal from '@/Pages/SL-Admin/modals/AttachmentPreviewModal';
+import PromoteUserButton from '@/Pages/SL-Admin/modals/PromoteUserDialog';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
@@ -240,6 +241,7 @@ export default function VerificationIndex({
     const [copiedUsername, setCopiedUsername] = useState(false);
     const [showBlockModal, setShowBlockModal] = useState(false);
     const [blockReason, setBlockReason] = useState('');
+    const [showDemoteModal, setShowDemoteModal] = useState(false);
     const [showRejectModal, setShowRejectModal] = useState(false);
     const [rejectionReason, setRejectionReason] = useState('');
     const [rejectionChecklist, setRejectionChecklist] = useState([]);
@@ -310,6 +312,7 @@ export default function VerificationIndex({
         setCopiedUsername(false);
         setShowBlockModal(false);
         setBlockReason('');
+        setShowDemoteModal(false);
         setShowRejectModal(false);
         setRejectionReason('');
         setRejectionChecklist([]);
@@ -319,6 +322,7 @@ export default function VerificationIndex({
         setSelectedStudent(null);
         setIsAttachmentOpen(false);
         setShowBlockModal(false);
+        setShowDemoteModal(false);
         setShowRejectModal(false);
     };
 
@@ -363,6 +367,48 @@ export default function VerificationIndex({
             {
                 reason: blockReason.trim() || null,
             },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    closeReview();
+                },
+                onFinish: () => {
+                    setIsProcessing(false);
+                },
+            }
+        );
+    };
+
+    const handlePromote = (student, { duration = 'permanent', startDate = null, endDate = null } = {}) => {
+        if (!student || isProcessing) return;
+        setIsProcessing(true);
+
+        router.post(
+            route('verification.promote', student.id),
+            {
+                duration,
+                start_date: startDate || undefined,
+                end_date: endDate || undefined,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    closeReview();
+                },
+                onFinish: () => {
+                    setIsProcessing(false);
+                },
+            }
+        );
+    };
+
+    const handleConfirmDemote = () => {
+        if (!selectedStudent || isProcessing) return;
+        setIsProcessing(true);
+
+        router.post(
+            route('verification.demote', selectedStudent.id),
+            {},
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -1004,6 +1050,44 @@ export default function VerificationIndex({
                                             <ProfileDetailCard label="Server" value={selectedStudent.ml_server || '—'} />
                                             <ProfileDetailCard label="IGN" value={selectedStudent.ml_ign || '—'} />
                                         </div>
+
+                                        {(scope.isAllSchools || scope.role === 'Regional Admin') && (() => {
+                                            const isStudentLeader = ['Student Leader', 'SL'].includes(selectedStudent.user_type);
+                                            const isStudent = !selectedStudent.user_type || selectedStudent.user_type === 'Student';
+
+                                            if (isStudentLeader) {
+                                                return (
+                                                    <div className="px-5 pt-4">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowDemoteModal(true)}
+                                                            disabled={isProcessing}
+                                                            className="w-full rounded-xl border border-red-500 bg-red-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        >
+                                                            Demote from SL
+                                                        </button>
+                                                    </div>
+                                                );
+                                            }
+
+                                            if (isStudent && selectedStudent.status === 'active') {
+                                                return (
+                                                    <div className="px-5 pt-4">
+                                                        <PromoteUserButton
+                                                            student={{ ...selectedStudent, name: modalDisplayName }}
+                                                            targetRole="Student Leader"
+                                                            onConfirm={(payload) => handlePromote(selectedStudent, payload)}
+                                                            isProcessing={isProcessing}
+                                                            className="w-full rounded-xl bg-[#F2C21A] px-4 py-3 text-sm font-bold text-black transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        >
+                                                            Promote to SL
+                                                        </PromoteUserButton>
+                                                    </div>
+                                                );
+                                            }
+
+                                            return null;
+                                        })()}
                                     </aside>
 
                                     {/* Right Student Information Card */}
@@ -1145,6 +1229,70 @@ export default function VerificationIndex({
                             </div>
                         );
                     })(),
+                    document.body
+                )}
+
+            {/* DEMOTE FROM SL CONFIRMATION MODAL */}
+            {showDemoteModal &&
+                selectedStudent &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+                        role="dialog"
+                        aria-modal="true"
+                        onMouseDown={(e) => {
+                            if (e.target === e.currentTarget && !isProcessing) setShowDemoteModal(false);
+                        }}
+                    >
+                        <div className="relative w-full max-w-[400px] overflow-hidden rounded-2xl border border-white/10 bg-[#121212] p-6 shadow-2xl">
+                            <button
+                                type="button"
+                                onClick={() => setShowDemoteModal(false)}
+                                disabled={isProcessing}
+                                aria-label="Close"
+                                className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 transition hover:bg-white/10 hover:text-white"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
+
+                            <div className="space-y-4">
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-red-500/20 bg-red-500/15 text-red-400">
+                                    <AlertTriangle className="h-6 w-6" />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <h3 className="text-xl font-bold text-white">Demote User</h3>
+                                    <p className="text-sm leading-5 text-gray-300">
+                                        Are you sure you want to demote{' '}
+                                        <span className="font-bold text-white">{selectedStudent.name}</span> from{' '}
+                                        <span className="font-bold text-red-400">Student Leader</span> back to{' '}
+                                        <span className="font-bold text-white">Student</span>?
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="mt-7 grid grid-cols-2 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowDemoteModal(false)}
+                                    disabled={isProcessing}
+                                    className="inline-flex h-11 items-center justify-center rounded-lg border border-white/15 bg-white/5 px-4 text-sm font-semibold text-gray-200 transition hover:bg-white/10"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleConfirmDemote}
+                                    disabled={isProcessing}
+                                    className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-bold text-white transition hover:bg-red-500 disabled:opacity-50"
+                                >
+                                    {isProcessing && <LoaderCircle className="h-4 w-4 animate-spin" />}
+                                    Confirm Demote
+                                </button>
+                            </div>
+                        </div>
+                    </div>,
                     document.body
                 )}
 

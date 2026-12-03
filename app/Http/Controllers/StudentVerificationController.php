@@ -232,6 +232,66 @@ class StudentVerificationController extends Controller
         return back()->with('success', "Account for {$user->name} has been blocked.");
     }
 
+    public function promote(Request $request, User $user): RedirectResponse
+    {
+        $actor = $this->authorizeVerifier($request);
+
+        abort_unless(
+            $actor->isCoreAdmin() || $actor->user_type === 'Regional Admin',
+            403,
+            'Only Regional Admins and Core Admins can promote users.'
+        );
+
+        $this->ensureUserInScope($actor, $user);
+
+        $request->validate([
+            'duration' => ['nullable', 'string', 'in:permanent,days'],
+            'start_date' => ['nullable', 'date', 'required_if:duration,days'],
+            'end_date' => ['nullable', 'date', 'required_if:duration,days', 'after_or_equal:start_date'],
+        ]);
+
+        abort_unless(
+            $user->status === 'active',
+            422,
+            'Only verified active students can be promoted to Student Leader.'
+        );
+
+        abort_unless(
+            in_array($user->user_type, ['Student', null, ''], true),
+            422,
+            'This user is already promoted.'
+        );
+
+        $user->user_type = 'Student Leader';
+        $user->save();
+
+        return back()->with('success', "{$user->name} has been promoted to Student Leader.");
+    }
+
+    public function demote(Request $request, User $user): RedirectResponse
+    {
+        $actor = $this->authorizeVerifier($request);
+
+        abort_unless(
+            $actor->isCoreAdmin() || $actor->user_type === 'Regional Admin',
+            403,
+            'Only Regional Admins and Core Admins can demote users.'
+        );
+
+        $this->ensureUserInScope($actor, $user);
+
+        abort_unless(
+            in_array($user->user_type, ['Student Leader', 'SL'], true),
+            422,
+            'Only Student Leaders can be demoted to Student.'
+        );
+
+        $user->user_type = 'Student';
+        $user->save();
+
+        return back()->with('success', "{$user->name} has been demoted to Student.");
+    }
+
     private function authorizeVerifier(Request $request): User
     {
         $user = $request->user();

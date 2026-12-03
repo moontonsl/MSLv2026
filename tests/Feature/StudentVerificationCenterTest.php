@@ -572,4 +572,74 @@ class StudentVerificationCenterTest extends TestCase
                 ->where('users.data.0.id', $assignedStudent->id)
             );
     }
+
+    public function test_only_regional_admin_and_core_admin_can_promote_and_demote_student_leaders(): void
+    {
+        $school = Institution::create([
+            'name' => 'Promotion Test University',
+            'acronym' => 'PTU',
+            'region' => 'NCR',
+            'island' => 'Luzon',
+            'status' => 'active',
+        ]);
+
+        $coreAdmin = User::factory()->create([
+            'user_type' => 'Core Admin',
+            'status' => 'active',
+        ]);
+
+        $ra = User::factory()->create([
+            'user_type' => 'Regional Admin',
+            'status' => 'active',
+            'region' => 'NCR',
+        ]);
+        $ra->assignedSchools()->attach($school->id);
+
+        $existingSl = User::factory()->create([
+            'user_type' => 'Student Leader',
+            'status' => 'active',
+            'university' => $school->name,
+            'region' => 'NCR',
+        ]);
+
+        $student = User::factory()->create([
+            'user_type' => 'Student',
+            'status' => 'active',
+            'university' => $school->name,
+            'region' => 'NCR',
+        ]);
+
+        // 1. Student Leader CANNOT promote or demote (403 Forbidden)
+        $this->actingAs($existingSl)
+            ->post(route('verification.promote', $student), ['duration' => 'permanent'])
+            ->assertForbidden();
+        $this->assertSame('Student', $student->refresh()->user_type);
+
+        // 2. Regional Admin CAN promote active student in scope to Student Leader
+        $this->actingAs($ra)
+            ->post(route('verification.promote', $student), [
+                'duration' => 'days',
+                'start_date' => '2026-12-04',
+                'end_date' => '2026-12-18',
+            ])
+            ->assertRedirect();
+        $this->assertSame('Student Leader', $student->refresh()->user_type);
+
+        // 3. Regional Admin CAN demote Student Leader in scope back to Student
+        $this->actingAs($ra)
+            ->post(route('verification.demote', $student))
+            ->assertRedirect();
+        $this->assertSame('Student', $student->refresh()->user_type);
+
+        // 4. Core Admin CAN promote and demote any active student
+        $this->actingAs($coreAdmin)
+            ->post(route('verification.promote', $student), ['duration' => 'permanent'])
+            ->assertRedirect();
+        $this->assertSame('Student Leader', $student->refresh()->user_type);
+
+        $this->actingAs($coreAdmin)
+            ->post(route('verification.demote', $student))
+            ->assertRedirect();
+        $this->assertSame('Student', $student->refresh()->user_type);
+    }
 }

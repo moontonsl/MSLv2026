@@ -577,6 +577,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/Verification/{user}/reject', [StudentVerificationController::class, 'reject'])->name('verification.reject');
     Route::post('/Verification/{user}/renew', [StudentVerificationController::class, 'renew'])->name('verification.renew');
     Route::post('/Verification/{user}/block', [StudentVerificationController::class, 'block'])->name('verification.block');
+    Route::post('/Verification/{user}/promote', [StudentVerificationController::class, 'promote'])->name('verification.promote');
+    Route::post('/Verification/{user}/demote', [StudentVerificationController::class, 'demote'])->name('verification.demote');
 
     Route::post('/campus-tournaments', [CampusTournamentController::class, 'store'])
         ->name('campus-tournaments.store');

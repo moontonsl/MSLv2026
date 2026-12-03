@@ -1,10 +1,24 @@
 import { CalendarDays, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 
-function PromoteDialog({ student, targetRole, onClose }) {
+function PromoteDialog({ student, targetRole, onClose, onConfirm, isProcessing = false }) {
     const [duration, setDuration] = useState('permanent');
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
+
+    const handleConfirm = () => {
+        if (isProcessing) return;
+        if (onConfirm) {
+            onConfirm({
+                duration,
+                startDate: duration === 'days' ? startDate : null,
+                endDate: duration === 'days' ? endDate : null,
+            });
+            onClose();
+            return;
+        }
+        onClose();
+    };
 
     return (
         <div
@@ -101,11 +115,11 @@ function PromoteDialog({ student, targetRole, onClose }) {
                     </button>
                     <button
                         type="button"
-                        disabled={duration === 'days' && (!startDate || !endDate)}
-                        onClick={onClose}
+                        disabled={isProcessing || (duration === 'days' && (!startDate || !endDate))}
+                        onClick={handleConfirm}
                         className="inline-flex h-11 items-center justify-center rounded-lg border-2 border-white bg-brand-500 px-4 text-base font-semibold leading-6 text-gray-900 shadow-[0_1px_2px_rgba(10,13,18,.05),inset_0_-2px_0_rgba(10,13,18,.05)] transition hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                        Confirm
+                        {isProcessing ? 'Promoting...' : 'Confirm'}
                     </button>
                 </div>
             </div>
@@ -113,12 +127,12 @@ function PromoteDialog({ student, targetRole, onClose }) {
     );
 }
 
-export default function PromoteUserButton({ student, targetRole, children, className }) {
+export default function PromoteUserButton({ student, targetRole, children, className, onConfirm, isProcessing = false }) {
     const [open, setOpen] = useState(false);
 
     return (
         <>
-            <button type="button" className={className} onClick={() => setOpen(true)}>
+            <button type="button" className={className} disabled={isProcessing} onClick={() => setOpen(true)}>
                 {children}
             </button>
             {open && (
@@ -126,6 +140,8 @@ export default function PromoteUserButton({ student, targetRole, children, class
                     student={student}
                     targetRole={targetRole}
                     onClose={() => setOpen(false)}
+                    onConfirm={onConfirm}
+                    isProcessing={isProcessing}
                 />
             )}
         </>
