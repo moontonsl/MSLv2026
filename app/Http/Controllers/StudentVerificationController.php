@@ -29,22 +29,25 @@ class StudentVerificationController extends Controller
         $tab = $request->string('tab', 'all')->toString();
         $schoolFilter = trim((string) $request->input('school', ''));
 
-        $baseQuery = $this->pendingUsersQuery($actor, $scopeData);
+        $baseQuery = $this->scopedStudentsQuery($actor, $scopeData);
         $query = clone $baseQuery;
 
         if ($schoolFilter !== '') {
             $query->where('university', $schoolFilter);
         }
 
-        if ($tab === 'pending') {
+        if ($tab === 'verified') {
+            $query->where('status', 'active');
+        } elseif ($tab === 'new' || $tab === 'pending') {
             $query->where('status', 'pending');
         } elseif ($tab === 'renewal') {
-            $query->where('status', 'pending-review');
-        } elseif ($tab === 'has-doc') {
-            $query->whereNotNull('proofOfEnrollment')->where('proofOfEnrollment', '!=', '');
-        } elseif ($tab === 'missing-doc') {
+            $query->whereIn('status', ['pending-review', 'renewal-required']);
+        } elseif ($tab === 'blocked') {
+            $query->where('status', 'blocked');
+        } elseif ($tab === 'inactive') {
             $query->where(function (Builder $q) {
-                $q->whereNull('proofOfEnrollment')->orWhere('proofOfEnrollment', '');
+                $q->whereIn('status', ['inactive', 'rejected'])
+                    ->orWhereNull('status');
             });
         }
 
@@ -76,11 +79,13 @@ class StudentVerificationController extends Controller
 
         $stats = [
             'all' => (clone $baseQuery)->count(),
-            'pending' => (clone $baseQuery)->where('status', 'pending')->count(),
-            'renewal' => (clone $baseQuery)->where('status', 'pending-review')->count(),
-            'has_doc' => (clone $baseQuery)->whereNotNull('proofOfEnrollment')->where('proofOfEnrollment', '!=', '')->count(),
-            'missing_doc' => (clone $baseQuery)->where(function (Builder $q) {
-                $q->whereNull('proofOfEnrollment')->orWhere('proofOfEnrollment', '');
+            'verified' => (clone $baseQuery)->where('status', 'active')->count(),
+            'new' => (clone $baseQuery)->where('status', 'pending')->count(),
+            'renewal' => (clone $baseQuery)->whereIn('status', ['pending-review', 'renewal-required'])->count(),
+            'blocked' => (clone $baseQuery)->where('status', 'blocked')->count(),
+            'inactive' => (clone $baseQuery)->where(function (Builder $q) {
+                $q->whereIn('status', ['inactive', 'rejected'])
+                    ->orWhereNull('status');
             })->count(),
         ];
 
@@ -376,13 +381,12 @@ class StudentVerificationController extends Controller
         return $query->whereIn('university', $scopeData['assigned_schools']);
     }
 
-    private function pendingUsersQuery(User $actor, array $scopeData): Builder
+    private function scopedStudentsQuery(User $actor, array $scopeData): Builder
     {
         $query = User::query()
             ->whereKeyNot($actor->id)
-            ->whereIn('status', ['pending', 'pending-review'])
             ->where(function (Builder $q) {
-                $q->whereIn('user_type', ['Student', 'Student Leader'])
+                $q->where('user_type', 'Student')
                     ->orWhereNull('user_type');
             });
 
@@ -406,6 +410,7 @@ class StudentVerificationController extends Controller
             'ml_id',
             'ml_server',
             'ml_ign',
+            'ml_avatar',
             'ml_rank',
             'gender',
             'contact_number',
@@ -416,5 +421,11 @@ class StudentVerificationController extends Controller
             'created_at',
             'updated_at',
         ]);
+    }
+
+    private function pendingUsersQuery(User $actor, array $scopeData): Builder
+    {
+        return $this->scopedStudentsQuery($actor, $scopeData)
+            ->whereIn('status', ['pending', 'pending-review']);
     }
 }

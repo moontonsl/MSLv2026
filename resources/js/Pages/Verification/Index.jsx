@@ -2,6 +2,7 @@ import MainLayout from '@/Layouts/MainLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
+    ArrowUpDown,
     Building2,
     Check,
     CheckCircle2,
@@ -16,17 +17,22 @@ import {
     LoaderCircle,
     Mail,
     Phone,
+    RefreshCw,
     RotateCcw,
     Search,
     ShieldCheck,
     Square,
+    UserCheck,
+    UserMinus,
     UserRound,
+    Users,
+    UserX,
     X,
     XCircle,
     ZoomIn,
     ZoomOut,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 function formatDate(value) {
@@ -77,13 +83,101 @@ const COMMON_REJECTION_REASONS = [
     'Wrong file submitted (not a School ID or Certificate of Registration)',
 ];
 
-const TABS = [
-    { id: 'all', label: 'All Queue', statKey: 'all' },
-    { id: 'pending', label: 'New Registrations', statKey: 'pending' },
-    { id: 'renewal', label: 'Renewal Reviews', statKey: 'renewal' },
-    { id: 'has-doc', label: 'With COR', statKey: 'has_doc' },
-    { id: 'missing-doc', label: 'Missing COR', statKey: 'missing_doc' },
+const STAT_CARDS = [
+    {
+        id: 'verified',
+        label: 'VERIFIED',
+        statKey: 'verified',
+        icon: UserCheck,
+        iconBg: 'bg-emerald-500/15',
+        iconColor: 'text-emerald-400',
+    },
+    {
+        id: 'new',
+        label: 'NEW',
+        statKey: 'new',
+        icon: Users,
+        iconBg: 'bg-blue-500/15',
+        iconColor: 'text-blue-400',
+    },
+    {
+        id: 'renewal',
+        label: 'RENEWAL',
+        statKey: 'renewal',
+        icon: RefreshCw,
+        iconBg: 'bg-amber-500/15',
+        iconColor: 'text-amber-400',
+    },
+    {
+        id: 'blocked',
+        label: 'BLOCKED',
+        statKey: 'blocked',
+        icon: UserX,
+        iconBg: 'bg-red-500/15',
+        iconColor: 'text-red-400',
+    },
+    {
+        id: 'inactive',
+        label: 'INACTIVE',
+        statKey: 'inactive',
+        icon: UserMinus,
+        iconBg: 'bg-zinc-500/20',
+        iconColor: 'text-zinc-300',
+    },
 ];
+
+const TABS = [
+    { id: 'all', label: 'All', statKey: 'all' },
+    { id: 'verified', label: 'Verified', statKey: 'verified' },
+    { id: 'new', label: 'New', statKey: 'new' },
+    { id: 'renewal', label: 'Renewal', statKey: 'renewal' },
+    { id: 'blocked', label: 'Blocked', statKey: 'blocked' },
+    { id: 'inactive', label: 'Inactive', statKey: 'inactive' },
+];
+
+function getStatusBadge(status) {
+    switch (status) {
+        case 'active':
+            return {
+                label: 'Verified',
+                icon: UserCheck,
+                className: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400',
+            };
+        case 'pending':
+            return {
+                label: 'New',
+                icon: Users,
+                className: 'border-blue-400/30 bg-blue-500/15 text-blue-300',
+            };
+        case 'pending-review':
+        case 'renewal-required':
+            return {
+                label: 'Renew',
+                icon: RefreshCw,
+                className: 'border-amber-400/30 bg-amber-500/15 text-amber-300',
+            };
+        case 'blocked':
+            return {
+                label: 'Blocked',
+                icon: UserX,
+                className: 'border-red-500/30 bg-red-500/15 text-red-400',
+            };
+        default:
+            return {
+                label: 'Inactive',
+                icon: UserMinus,
+                className: 'border-zinc-500/30 bg-zinc-500/15 text-zinc-300',
+            };
+    }
+}
+
+function resolveAvatarUrl(avatar) {
+    if (!avatar) return '';
+    if (avatar.startsWith('http://') || avatar.startsWith('https://') || avatar.startsWith('/')) {
+        return avatar;
+    }
+    return `https://api.dicebear.com/7.x/adventurer/svg?seed=avatar-${avatar}`;
+}
 
 export default function VerificationIndex({
     users,
@@ -96,6 +190,18 @@ export default function VerificationIndex({
     const [selectedSchool, setSelectedSchool] = useState(filters.school ?? '');
     const activeTab = filters.tab ?? 'all';
     const items = users?.data ?? [];
+    const searchInputRef = useRef(null);
+
+    useEffect(() => {
+        const handleShortcut = (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', handleShortcut);
+        return () => window.removeEventListener('keydown', handleShortcut);
+    }, []);
 
     // Review modal state
     const [selectedStudent, setSelectedStudent] = useState(null);
@@ -337,281 +443,322 @@ export default function VerificationIndex({
                         </div>
                     )}
 
-                    {/* KPI Cards */}
-                    <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-                        <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/[0.08] to-transparent p-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Pending Queue</span>
-                                <Clock className="h-4 w-4 text-amber-400" />
-                            </div>
-                            <p className="mt-2.5 text-2xl font-black text-white">{stats.all ?? 0}</p>
-                            <p className="mt-0.5 text-xs text-gray-400">Awaiting your review</p>
-                        </div>
-
-                        <div className="rounded-2xl border border-blue-500/20 bg-gradient-to-br from-blue-500/[0.08] to-transparent p-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">New Applicants</span>
-                                <UserRound className="h-4 w-4 text-blue-400" />
-                            </div>
-                            <p className="mt-2.5 text-2xl font-black text-white">{stats.pending ?? 0}</p>
-                            <p className="mt-0.5 text-xs text-gray-400">First-time registrations</p>
-                        </div>
-
-                        <div className="rounded-2xl border border-purple-500/20 bg-gradient-to-br from-purple-500/[0.08] to-transparent p-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-purple-400">Renewals</span>
-                                <RotateCcw className="h-4 w-4 text-purple-400" />
-                            </div>
-                            <p className="mt-2.5 text-2xl font-black text-white">{stats.renewal ?? 0}</p>
-                            <p className="mt-0.5 text-xs text-gray-400">Submitted updated COR</p>
-                        </div>
-
-                        <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.08] to-transparent p-4">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">With Document</span>
-                                <FileCheck2 className="h-4 w-4 text-emerald-400" />
-                            </div>
-                            <p className="mt-2.5 text-2xl font-black text-white">{stats.has_doc ?? 0}</p>
-                            <p className="mt-0.5 text-xs text-gray-400">{stats.missing_doc ?? 0} missing COR</p>
-                        </div>
+                    {/* KPI Cards (matching sleek dark card layout: Verified, New, Renewal, Blocked, Inactive) */}
+                    <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 lg:gap-4">
+                        {STAT_CARDS.map((card) => {
+                            const Icon = card.icon;
+                            const isCardActive = activeTab === card.id;
+                            const count = Number(stats[card.statKey] ?? 0);
+                            return (
+                                <button
+                                    key={card.id}
+                                    type="button"
+                                    onClick={() => handleTabChange(isCardActive ? 'all' : card.id)}
+                                    className={`group flex flex-col items-start rounded-2xl border p-4 text-left transition-all sm:p-5 ${
+                                        isCardActive
+                                            ? 'border-amber-400/60 bg-[#141418] shadow-[0_0_24px_rgba(251,191,36,0.12)]'
+                                            : 'border-white/10 bg-[#0d0d10] hover:border-white/20 hover:bg-[#121216]'
+                                    }`}
+                                >
+                                    <span
+                                        className={`inline-flex h-9 w-9 items-center justify-center rounded-full ${card.iconBg} ${card.iconColor}`}
+                                    >
+                                        <Icon className="h-4 w-4" aria-hidden="true" />
+                                    </span>
+                                    <span className="mt-4 text-xs font-extrabold uppercase tracking-wider text-[#F2C21A]">
+                                        {card.label}
+                                    </span>
+                                    <span className="mt-1.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
+                                        {count.toLocaleString()}
+                                    </span>
+                                </button>
+                            );
+                        })}
                     </div>
 
-                    {/* Main Queue Container */}
-                    <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 shadow-2xl sm:p-6">
-                        {/* Tabs */}
-                        <div className="mb-5 flex flex-wrap items-center gap-2 border-b border-white/10 pb-4">
-                            {TABS.map((tab) => {
-                                const isActive = activeTab === tab.id;
-                                return (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        onClick={() => handleTabChange(tab.id)}
-                                        className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
-                                            isActive
-                                                ? 'bg-amber-400 text-black shadow'
-                                                : 'border border-white/10 bg-white/[0.03] text-gray-300 hover:bg-white/[0.08] hover:text-white'
-                                        }`}
-                                    >
-                                        <span>{tab.label}</span>
-                                        <span
-                                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                                isActive ? 'bg-black/20 text-black' : 'bg-white/10 text-gray-300'
-                                            }`}
-                                        >
-                                            {stats[tab.statKey] ?? 0}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        {/* Search & School Filter */}
-                        <form onSubmit={submitSearch} className="mb-5 flex flex-col gap-3 sm:flex-row">
-                            <div className="relative flex-1">
-                                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                    {/* Top Filter Toolbar Card (matching 1st image layout) */}
+                    <div className="mb-4 rounded-2xl border border-white/10 bg-[#0d0d10] px-4 py-3.5 shadow-xl sm:px-5">
+                        <form
+                            onSubmit={submitSearch}
+                            className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
+                        >
+                            {/* Left: Search Input with ⌘K badge */}
+                            <div className="relative w-full lg:max-w-md">
+                                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
                                 <input
+                                    ref={searchInputRef}
                                     type="search"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Search student name, email, username, MLBB ID, or Student ID..."
-                                    className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#16161b] py-2.5 pl-10 pr-10 text-xs text-white placeholder:text-gray-500 focus:border-amber-400/60 focus:outline-none"
+                                    placeholder="Search students, IGN, UID, campus..."
+                                    className="min-h-[40px] w-full rounded-xl border border-white/10 bg-[#141418] py-2 pl-10 pr-14 text-xs text-white placeholder:text-gray-500 focus:border-amber-400/60 focus:outline-none"
                                 />
-                                {search && (
+                                {search ? (
                                     <button
                                         type="button"
                                         onClick={clearSearch}
                                         aria-label="Clear search"
                                         className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
                                     >
-                                        <X className="h-4 w-4" />
+                                        <X className="h-3.5 w-3.5" />
                                     </button>
+                                ) : (
+                                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-gray-400">
+                                        ⌘K
+                                    </span>
                                 )}
                             </div>
 
-                            {scope.availableSchools?.length > 1 && (
+                            {/* Right: Student Count + All Status + School Filter */}
+                            <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
+                                <span className="text-xs font-semibold text-gray-300">
+                                    Student Count:{' '}
+                                    <strong className="text-white">
+                                        {Number(users?.total ?? items.length).toLocaleString()}
+                                    </strong>
+                                </span>
+
                                 <select
-                                    value={selectedSchool}
-                                    onChange={(e) => handleSchoolFilterChange(e.target.value)}
-                                    className="min-h-[44px] rounded-xl border border-white/10 bg-[#16161b] px-3.5 py-2.5 text-xs font-medium text-gray-200 focus:border-amber-400/60 focus:outline-none sm:w-64"
+                                    value={activeTab}
+                                    onChange={(e) => handleTabChange(e.target.value)}
+                                    aria-label="Filter by status"
+                                    className="min-h-[38px] rounded-xl border border-white/10 bg-[#141418] px-3 py-1.5 text-xs font-semibold text-gray-200 focus:border-amber-400/60 focus:outline-none"
                                 >
-                                    <option value="">All Assigned Schools</option>
-                                    {scope.availableSchools.map((school) => (
-                                        <option key={school} value={school}>
-                                            {school}
-                                        </option>
-                                    ))}
+                                    <option value="all">All Status</option>
+                                    <option value="verified">Verified</option>
+                                    <option value="new">New</option>
+                                    <option value="renewal">Renewal</option>
+                                    <option value="blocked">Blocked</option>
+                                    <option value="inactive">Inactive</option>
                                 </select>
-                            )}
 
-                            <button
-                                type="submit"
-                                className="min-h-[44px] shrink-0 rounded-xl bg-amber-400 px-5 text-xs font-bold text-black transition hover:bg-amber-300"
-                            >
-                                Search
-                            </button>
+                                {scope.availableSchools?.length > 1 && (
+                                    <select
+                                        value={selectedSchool}
+                                        onChange={(e) => handleSchoolFilterChange(e.target.value)}
+                                        aria-label="Filter by campus"
+                                        className="min-h-[38px] max-w-[210px] rounded-xl border border-white/10 bg-[#141418] px-3 py-1.5 text-xs font-semibold text-gray-200 focus:border-amber-400/60 focus:outline-none"
+                                    >
+                                        <option value="">All Campuses</option>
+                                        {scope.availableSchools.map((school) => (
+                                            <option key={school} value={school}>
+                                                {school}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                            </div>
                         </form>
+                    </div>
 
+                    {/* Table Container Card */}
+                    <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0d0d10] shadow-2xl">
                         {/* Desktop Table */}
-                        <div className="hidden overflow-x-auto rounded-xl border border-white/10 md:block">
+                        <div className="hidden overflow-x-auto md:block">
                             <table className="w-full border-collapse text-left text-sm">
                                 <thead>
-                                    <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                                        <th className="px-4 py-3.5">Student</th>
-                                        <th className="px-4 py-3.5">School &amp; Course</th>
-                                        <th className="px-4 py-3.5">MLBB Account</th>
-                                        <th className="px-4 py-3.5">Type &amp; COR</th>
-                                        <th className="px-4 py-3.5">Submitted</th>
-                                        <th className="px-4 py-3.5 text-right">Action</th>
+                                    <tr className="border-b border-white/10 bg-[#17171b] text-xs font-bold text-[#F2C21A]">
+                                        <th className="px-5 py-3.5">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                MSL Account
+                                                <ArrowUpDown className="h-3 w-3 opacity-75" />
+                                            </span>
+                                        </th>
+                                        <th className="px-5 py-3.5">Campus</th>
+                                        <th className="px-5 py-3.5">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                Year Level
+                                                <ArrowUpDown className="h-3 w-3 opacity-75" />
+                                            </span>
+                                        </th>
+                                        <th className="px-5 py-3.5">Status</th>
+                                        <th className="px-5 py-3.5 text-right">Details</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-white/10">
+                                <tbody className="divide-y divide-white/[0.07]">
                                     {items.length === 0 ? (
                                         <tr>
-                                            <td colSpan={6} className="px-4 py-14 text-center text-sm text-gray-400">
-                                                No pending students awaiting verification in your scope.
+                                            <td colSpan={5} className="px-5 py-14 text-center text-sm text-gray-400">
+                                                No students found matching your current filters.
                                             </td>
                                         </tr>
                                     ) : (
-                                        items.map((student) => (
-                                            <tr key={student.id} className="transition-colors hover:bg-white/[0.03]">
-                                                <td className="px-4 py-3.5">
-                                                    <div className="font-semibold text-white">
-                                                        {student.name || `${student.first_name ?? ''} ${student.surname ?? ''}`.trim() || 'Unnamed'}
-                                                    </div>
-                                                    <div className="mt-0.5 text-xs text-gray-400">{student.email}</div>
-                                                    {student.studentId && (
-                                                        <div className="mt-0.5 font-mono text-[11px] text-gray-500">
-                                                            ID: {student.studentId}
+                                        items.map((student) => {
+                                            const badge = getStatusBadge(student.status);
+                                            const BadgeIcon = badge.icon;
+                                            const avatarUrl = resolveAvatarUrl(student.ml_avatar);
+                                            const displayName =
+                                                student.name ||
+                                                `${student.first_name ?? ''} ${student.surname ?? ''}`.trim() ||
+                                                'Unnamed';
+                                            const initials = displayName.charAt(0).toUpperCase();
+
+                                            return (
+                                                <tr
+                                                    key={student.id}
+                                                    className="transition-colors hover:bg-white/[0.025]"
+                                                >
+                                                    {/* MSL Account */}
+                                                    <td className="px-5 py-3.5">
+                                                        <div className="flex items-center gap-3">
+                                                            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-white/5 text-xs font-bold text-amber-300">
+                                                                {avatarUrl ? (
+                                                                    <img
+                                                                        src={avatarUrl}
+                                                                        alt={displayName}
+                                                                        className="h-full w-full object-cover"
+                                                                    />
+                                                                ) : (
+                                                                    initials
+                                                                )}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <div className="truncate text-sm font-semibold text-white">
+                                                                    {displayName}
+                                                                </div>
+                                                                <div className="mt-0.5 truncate text-[11px] text-gray-400">
+                                                                    IGN: {student.ml_ign || '—'}
+                                                                </div>
+                                                                <div className="font-mono text-[11px] text-gray-500">
+                                                                    {student.ml_id
+                                                                        ? `${student.ml_id}(${student.ml_server || '—'})`
+                                                                        : student.studentId || '—'}
+                                                                </div>
+                                                            </div>
                                                         </div>
-                                                    )}
-                                                </td>
-                                                <td className="px-4 py-3.5">
-                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                        <span className="text-xs font-semibold text-gray-200">
-                                                            {student.university || '—'}
-                                                        </span>
-                                                        {student.has_student_leader === false && (
-                                                            <span className="rounded border border-blue-400/30 bg-blue-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-blue-300">
-                                                                No SL
+                                                    </td>
+
+                                                    {/* Campus */}
+                                                    <td className="px-5 py-3.5">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-sm font-medium text-gray-200">
+                                                                {student.university || '—'}
                                                             </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="mt-0.5 text-[11px] text-gray-400">
-                                                        {[student.course, student.year_level].filter(Boolean).join(' · ') || '—'}
-                                                    </div>
-                                                </td>
-                                                <td className="px-4 py-3.5">
-                                                    <div className="text-xs font-semibold text-gray-200">
-                                                        {student.ml_ign || '—'}
-                                                    </div>
-                                                    <div className="mt-0.5 font-mono text-[11px] text-gray-400">
-                                                        {student.ml_id ? `${student.ml_id} (${student.ml_server || '—'})` : '—'}
-                                                    </div>
-                                                </td>
-                                                <td className="px-4 py-3.5">
-                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                            {student.has_student_leader === false && (
+                                                                <span className="rounded border border-blue-400/30 bg-blue-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-blue-300">
+                                                                    No SL
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </td>
+
+                                                    {/* Year Level */}
+                                                    <td className="whitespace-nowrap px-5 py-3.5">
+                                                        <div className="text-sm font-medium text-gray-200">
+                                                            {student.year_level || '—'}
+                                                        </div>
+                                                        <div className="mt-0.5 text-[11px] text-gray-500">
+                                                            {student.updated_at || student.created_at
+                                                                ? new Date(
+                                                                      student.updated_at || student.created_at
+                                                                  ).toLocaleDateString('en-US', {
+                                                                      month: 'short',
+                                                                      day: 'numeric',
+                                                                      year: 'numeric',
+                                                                  })
+                                                                : '—'}
+                                                        </div>
+                                                    </td>
+
+                                                    {/* Status */}
+                                                    <td className="whitespace-nowrap px-5 py-3.5">
                                                         <span
-                                                            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                                                student.status === 'pending-review'
-                                                                    ? 'border-purple-400/30 bg-purple-500/15 text-purple-300'
-                                                                    : 'border-amber-400/30 bg-amber-400/15 text-amber-300'
-                                                            }`}
+                                                            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold ${badge.className}`}
                                                         >
-                                                            {student.status === 'pending-review' ? 'Renewal' : 'New'}
+                                                            <BadgeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                                            {badge.label}
                                                         </span>
-                                                        <span
-                                                            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                                                student.proofOfEnrollment
-                                                                    ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                                                                    : 'border-red-500/30 bg-red-500/15 text-red-300'
-                                                            }`}
+                                                    </td>
+
+                                                    {/* Details */}
+                                                    <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openReview(student)}
+                                                            className="inline-flex min-h-[36px] items-center justify-center rounded-lg bg-[#F2C21A] px-4 py-1.5 text-xs font-bold text-black transition hover:bg-[#F8D54B]"
                                                         >
-                                                            {student.proofOfEnrollment ? 'COR Attached' : 'No COR'}
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td className="whitespace-nowrap px-4 py-3.5 text-xs text-gray-400">
-                                                    {timeAgo(student.updated_at || student.created_at)}
-                                                </td>
-                                                <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openReview(student)}
-                                                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-black transition hover:bg-amber-300"
-                                                    >
-                                                        <Eye className="h-3.5 w-3.5" />
-                                                        Review &amp; Verify
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        ))
+                                                            View Profile
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
                                     )}
                                 </tbody>
                             </table>
                         </div>
 
                         {/* Mobile Card List */}
-                        <div className="space-y-3 md:hidden">
+                        <div className="divide-y divide-white/10 p-3 md:hidden">
                             {items.length === 0 ? (
-                                <div className="rounded-xl border border-white/10 bg-white/[0.02] px-4 py-12 text-center text-sm text-gray-400">
-                                    No pending students awaiting verification in your scope.
+                                <div className="px-4 py-12 text-center text-sm text-gray-400">
+                                    No students found matching your current filters.
                                 </div>
                             ) : (
-                                items.map((student) => (
-                                    <div key={student.id} className="rounded-xl border border-white/10 bg-white/[0.02] p-4">
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <h3 className="truncate text-sm font-bold text-white">
-                                                    {student.name || 'Unnamed'}
-                                                </h3>
-                                                <p className="truncate text-xs text-gray-400">{student.email}</p>
+                                items.map((student) => {
+                                    const badge = getStatusBadge(student.status);
+                                    const BadgeIcon = badge.icon;
+                                    const avatarUrl = resolveAvatarUrl(student.ml_avatar);
+                                    const displayName = student.name || 'Unnamed';
+
+                                    return (
+                                        <div key={student.id} className="py-3.5 first:pt-1 last:pb-1">
+                                            <div className="flex items-start justify-between gap-2.5">
+                                                <div className="flex min-w-0 items-center gap-3">
+                                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-white/5 text-xs font-bold text-amber-300">
+                                                        {avatarUrl ? (
+                                                            <img
+                                                                src={avatarUrl}
+                                                                alt={displayName}
+                                                                className="h-full w-full object-cover"
+                                                            />
+                                                        ) : (
+                                                            displayName.charAt(0).toUpperCase()
+                                                        )}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <h3 className="truncate text-sm font-bold text-white">
+                                                            {displayName}
+                                                        </h3>
+                                                        <p className="truncate text-xs text-gray-400">
+                                                            IGN: {student.ml_ign || '—'} · {student.ml_id || '—'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <span
+                                                    className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
+                                                >
+                                                    <BadgeIcon className="h-3 w-3" />
+                                                    {badge.label}
+                                                </span>
                                             </div>
-                                            <span
-                                                className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                                    student.status === 'pending-review'
-                                                        ? 'border-purple-400/30 bg-purple-500/15 text-purple-300'
-                                                        : 'border-amber-400/30 bg-amber-400/15 text-amber-300'
-                                                }`}
-                                            >
-                                                {student.status === 'pending-review' ? 'Renewal' : 'New'}
-                                            </span>
-                                        </div>
 
-                                        <div className="mt-3 space-y-1 text-xs text-gray-300">
-                                            <p className="font-medium text-white">{student.university || '—'}</p>
-                                            <p className="text-gray-400">
-                                                MLBB: {student.ml_ign || '—'} ({student.ml_id || '—'})
-                                            </p>
+                                            <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-gray-300">
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-medium text-gray-200">
+                                                        {student.university || '—'}
+                                                    </p>
+                                                    <p className="text-[11px] text-gray-500">
+                                                        {student.year_level || '—'}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openReview(student)}
+                                                    className="shrink-0 rounded-lg bg-[#F2C21A] px-3.5 py-2 text-xs font-bold text-black"
+                                                >
+                                                    View Profile
+                                                </button>
+                                            </div>
                                         </div>
-
-                                        <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3">
-                                            <span
-                                                className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                                    student.proofOfEnrollment
-                                                        ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
-                                                        : 'border-red-500/30 bg-red-500/15 text-red-300'
-                                                }`}
-                                            >
-                                                {student.proofOfEnrollment ? 'COR Attached' : 'No COR'}
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={() => openReview(student)}
-                                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-black"
-                                            >
-                                                <Eye className="h-3.5 w-3.5" />
-                                                Review
-                                            </button>
-                                        </div>
-                                    </div>
-                                ))
+                                    );
+                                })
                             )}
                         </div>
 
                         {/* Pagination */}
                         {users?.links?.length > 3 && (
-                            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-5 py-4">
                                 <p className="text-xs text-gray-400">
                                     Showing <span className="font-semibold text-white">{users.from ?? 0}</span>–
                                     <span className="font-semibold text-white">{users.to ?? 0}</span> of{' '}
@@ -882,15 +1029,24 @@ export default function VerificationIndex({
 
                             {/* Modal Footer Actions */}
                             <div className="flex flex-col-reverse gap-2.5 border-t border-white/10 bg-[#141418] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowRejectModal(true)}
-                                    disabled={isProcessing}
-                                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 text-xs font-bold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
-                                >
-                                    <XCircle className="h-4 w-4" />
-                                    Reject Application
-                                </button>
+                                {['pending', 'pending-review'].includes(selectedStudent.status) ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowRejectModal(true)}
+                                        disabled={isProcessing}
+                                        className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 text-xs font-bold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50"
+                                    >
+                                        <XCircle className="h-4 w-4" />
+                                        Reject Application
+                                    </button>
+                                ) : (
+                                    <span className="text-xs text-gray-400">
+                                        Current Status:{' '}
+                                        <strong className="uppercase text-white">
+                                            {getStatusBadge(selectedStudent.status).label}
+                                        </strong>
+                                    </span>
+                                )}
 
                                 <div className="flex items-center gap-2.5">
                                     <button
@@ -899,21 +1055,23 @@ export default function VerificationIndex({
                                         disabled={isProcessing}
                                         className="min-h-[42px] flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-xs font-bold text-gray-300 hover:bg-white/10 sm:flex-none"
                                     >
-                                        Cancel
+                                        Close
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => handleApprove(selectedStudent)}
-                                        disabled={isProcessing}
-                                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-xs font-bold text-black shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50 sm:flex-none"
-                                    >
-                                        {isProcessing ? (
-                                            <LoaderCircle className="h-4 w-4 animate-spin" />
-                                        ) : (
-                                            <Check className="h-4 w-4 stroke-[3]" />
-                                        )}
-                                        Approve &amp; Verify
-                                    </button>
+                                    {['pending', 'pending-review'].includes(selectedStudent.status) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleApprove(selectedStudent)}
+                                            disabled={isProcessing}
+                                            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 text-xs font-bold text-black shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50 sm:flex-none"
+                                        >
+                                            {isProcessing ? (
+                                                <LoaderCircle className="h-4 w-4 animate-spin" />
+                                            ) : (
+                                                <Check className="h-4 w-4 stroke-[3]" />
+                                            )}
+                                            Approve &amp; Verify
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </div>
