@@ -9,21 +9,28 @@ import {
 } from '@/data/networkAwardsData';
 import MainLayout from '@/Layouts/MainLayout';
 import { Head, router } from '@inertiajs/react';
+import { ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 
 /**
  * MSL Network Awards landing (Figma Homepage mobile + desktop).
  */
-export default function Index() {
+export default function Index({ verifiedMlbb: initialVerifiedMlbb = null }) {
+    const [verifiedMlbb, setVerifiedMlbb] = useState(initialVerifiedMlbb);
     const [verifyOpen, setVerifyOpen] = useState(false);
     const [pendingHref, setPendingHref] = useState(null);
 
-    const openVerify = (href) => {
+    const handleTrackClick = (href) => {
+        if (verifiedMlbb?.ml_id) {
+            router.visit(href);
+            return;
+        }
         setPendingHref(href);
         setVerifyOpen(true);
     };
 
-    const handleContinue = () => {
+    const handleVerified = (profile) => {
+        setVerifiedMlbb(profile);
         setVerifyOpen(false);
         if (pendingHref) {
             router.visit(pendingHref);
@@ -66,6 +73,25 @@ export default function Index() {
                     </a>
                 </nav>
 
+                {verifiedMlbb?.ml_id ? (
+                    <div className="mt-5 flex justify-center">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-4 py-1.5 text-xs font-medium text-emerald-300">
+                            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                            <span>
+                                Verified MLBB:{' '}
+                                <strong className="text-white">
+                                    {verifiedMlbb.ml_ign}
+                                </strong>{' '}
+                                ({verifiedMlbb.ml_id}
+                                {verifiedMlbb.ml_server
+                                    ? ` · ${verifiedMlbb.ml_server}`
+                                    : ''}
+                                )
+                            </span>
+                        </div>
+                    </div>
+                ) : null}
+
                 <section
                     id="about"
                     className="mx-auto mt-8 max-w-3xl scroll-mt-28 text-center sm:mt-12 lg:mt-16"
@@ -92,13 +118,16 @@ export default function Index() {
                                 key={track.id}
                                 label={track.label}
                                 image={track.image}
-                                onClick={() => openVerify(track.href)}
+                                onClick={() => handleTrackClick(track.href)}
                             />
                         ))}
                     </div>
                 </section>
 
-                <section id="faqs" className="mt-12 scroll-mt-28 sm:mt-16 lg:mt-24">
+                <section
+                    id="faqs"
+                    className="mt-12 scroll-mt-28 sm:mt-16 lg:mt-24"
+                >
                     <h2 className="mb-6 text-center text-xl font-semibold text-white sm:mb-10 sm:text-2xl lg:text-3xl">
                         Frequently Asked Questions
                     </h2>
@@ -108,7 +137,7 @@ export default function Index() {
 
             <VerifyMlbbModal
                 isOpen={verifyOpen}
-                onContinue={handleContinue}
+                onVerified={handleVerified}
                 onCancel={handleCancel}
             />
         </MainLayout>

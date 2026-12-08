@@ -23,6 +23,7 @@ use App\Http\Controllers\Admin\StudentLeaderController;
 use App\Http\Controllers\Admin\RegionalAdminManagementController;
 use App\Http\Controllers\Admin\SchoolManagementController;
 use App\Http\Controllers\Admin\CommunityDirectoryController;
+use App\Http\Controllers\Admin\NetworkAwardsAdminController;
 use App\Http\Controllers\Admin\CarouselController;
 use App\Http\Controllers\Admin\EventPhotoController;
 use App\Http\Controllers\Admin\EventCalendarController;
@@ -34,6 +35,7 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\CampusTournamentController;
 use App\Http\Controllers\CampusTournamentReportController;
 use App\Http\Controllers\TournamentRegistrationController;
+use App\Http\Controllers\NetworkAwardsController;
 use App\Http\Controllers\NewsController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ShortLinkController;
@@ -279,70 +281,33 @@ Route::redirect('/Buffs&Support', '/BuffsAndSupport', 301);
 | Network Awards — short /Awards URLs (legacy /NetworkAwards* redirects)
 |--------------------------------------------------------------------------
 */
-Route::get('/Awards', function () {
-    return Inertia::render('Programs/NetworkAwards/Index');
-})->name('network.awards');
+Route::get('/Awards', [NetworkAwardsController::class, 'index'])->name('network.awards');
+Route::get('/Awards/Individual', [NetworkAwardsController::class, 'individual'])->name('network.awards.individual');
+Route::get('/Awards/Organization', [NetworkAwardsController::class, 'organization'])->name('network.awards.organization');
+Route::get('/Awards/Nominate/{category?}', [NetworkAwardsController::class, 'nominate'])->name('network.awards.nominate');
 
-Route::get('/Awards/Individual', function () {
-    return Inertia::render('Programs/NetworkAwards/IndividualNominations');
-})->name('network.awards.individual');
+Route::get('/MNA', [NetworkAwardsController::class, 'votingLanding'])->name('network.awards.voting');
+Route::get('/MNA/v/Org', [NetworkAwardsController::class, 'voting'])
+    ->defaults('category', 'organization-of-the-year')
+    ->name('network.awards.voting.organization');
+Route::get('/MNA/v/Student', [NetworkAwardsController::class, 'voting'])
+    ->defaults('category', 'student-talent-of-the-year')
+    ->name('network.awards.voting.student-talent');
 
-Route::get('/Awards/Organization', function () {
-    return Inertia::render('Programs/NetworkAwards/OrganizationNominations');
-})->name('network.awards.organization');
-
-Route::get('/Awards/Nominate/{category?}', function (?string $category = null) {
-    $map = [
-        'advocate' => 'esports-advocate-of-the-year',
-        'talent' => 'student-talent-of-the-year',
-        'creator' => 'student-creator-of-the-year',
-        'org' => 'organization-of-the-year',
-        'event' => 'best-event-of-the-year',
-        'rising' => 'rising-organization-award',
-        'impact' => 'student-community-impact-award',
-        'collab' => 'collaboration-of-the-year',
-        'service' => 'service-through-esports-award',
-        'partner' => 'organization-partner-of-the-year',
-        // legacy long slugs
-        'esports-advocate-of-the-year' => 'esports-advocate-of-the-year',
-        'student-talent-of-the-year' => 'student-talent-of-the-year',
-        'student-creator-of-the-year' => 'student-creator-of-the-year',
-        'organization-of-the-year' => 'organization-of-the-year',
-        'best-event-of-the-year' => 'best-event-of-the-year',
-        'rising-organization-award' => 'rising-organization-award',
-        'student-community-impact-award' => 'student-community-impact-award',
-        'collaboration-of-the-year' => 'collaboration-of-the-year',
-        'service-through-esports-award' => 'service-through-esports-award',
-        'organization-partner-of-the-year' => 'organization-partner-of-the-year',
-    ];
-
-    $resolved = $map[$category] ?? 'student-talent-of-the-year';
-
-    return Inertia::render('Programs/NetworkAwards/Nominate', [
-        'category' => $resolved,
-    ]);
-})->name('network.awards.nominate');
-
-Route::get('/MNA', function () {
-    return Inertia::render('Programs/NetworkAwards/VotingLanding');
-})->name('network.awards.voting');
-
-Route::get('/MNA/v/Org', function () {
-    return Inertia::render('Programs/NetworkAwards/Voting', [
-        'category' => 'organization-of-the-year',
-    ]);
-})->name('network.awards.voting.organization');
-
-Route::get('/MNA/v/Student', function () {
-    return Inertia::render('Programs/NetworkAwards/Voting', [
-        'category' => 'student-talent-of-the-year',
-    ]);
-})->name('network.awards.voting.student-talent');
+// MSL Network Awards API (MLBB verification, nominations, voting)
+Route::post('/api/awards/mlbb/send-vc', [NetworkAwardsController::class, 'sendVerificationCode'])->name('api.awards.mlbb.send-vc');
+Route::post('/api/awards/mlbb/verify-vc', [NetworkAwardsController::class, 'verifyCode'])->name('api.awards.mlbb.verify-vc');
+Route::post('/api/awards/mlbb/clear', [NetworkAwardsController::class, 'clearVerification'])->name('api.awards.mlbb.clear');
+Route::post('/api/awards/nominate', [NetworkAwardsController::class, 'storeNomination'])->name('api.awards.nominate');
+Route::post('/api/awards/vote', [NetworkAwardsController::class, 'storeVote'])->name('api.awards.vote');
 
 Route::redirect('/MNA/v', '/MNA');
 Route::redirect('/Awards/Vote', '/MNA');
 Route::redirect('/Awards/Vote/Org', '/MNA/v/Org');
 Route::redirect('/Awards/Vote/Student', '/MNA/v/Student');
+Route::redirect('/MSLNetworkAwards', '/Awards');
+Route::redirect('/MSLNetworkAwards/Individual', '/Awards/Individual');
+Route::redirect('/MSLNetworkAwards/Organization', '/Awards/Organization');
 
 // Legacy NetworkAwards URLs
 Route::redirect('/NetworkAwards', '/Awards');
@@ -605,6 +570,35 @@ Route::middleware(['auth:admin', 'admin', 'admin.audit'])->group(function () {
     Route::delete('/admin/community-directory/{communityDirectoryEntry}', [CommunityDirectoryController::class, 'destroy'])
         ->middleware('admin.permission:manage_community_directory|manage_schools|manage_homepage')
         ->name('admin.community-directory.delete');
+
+    // MSL Network Awards Admin CMS
+    Route::get('/admin/network-awards', [NetworkAwardsAdminController::class, 'index'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.index');
+    Route::post('/admin/network-awards/nominees', [NetworkAwardsAdminController::class, 'storeNominee'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.nominees.store');
+    Route::post('/admin/network-awards/nominees/{nominee}', [NetworkAwardsAdminController::class, 'updateNominee'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.nominees.update');
+    Route::patch('/admin/network-awards/nominees/{nominee}/toggle', [NetworkAwardsAdminController::class, 'toggleNominee'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.nominees.toggle');
+    Route::delete('/admin/network-awards/nominees/{nominee}', [NetworkAwardsAdminController::class, 'destroyNominee'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.nominees.destroy');
+    Route::delete('/admin/network-awards/nominations/{nomination}', [NetworkAwardsAdminController::class, 'destroyNomination'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.nominations.destroy');
+    Route::delete('/admin/network-awards/votes/{vote}', [NetworkAwardsAdminController::class, 'destroyVote'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.votes.destroy');
+    Route::get('/admin/network-awards/export/nominations', [NetworkAwardsAdminController::class, 'exportNominations'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.export.nominations');
+    Route::get('/admin/network-awards/export/votes', [NetworkAwardsAdminController::class, 'exportVotes'])
+        ->middleware('admin.permission:manage_network_awards|manage_homepage')
+        ->name('admin.network-awards.export.votes');
 
     Route::get('/Admin/FAQs', [FaqController::class, 'index'])
         ->middleware('admin.permission:manage_faq')->name('admin.faq');

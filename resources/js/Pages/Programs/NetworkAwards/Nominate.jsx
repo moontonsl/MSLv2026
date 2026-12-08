@@ -1,9 +1,11 @@
 import AwardsShell from '@/Components/NetworkAwards/AwardsShell';
+import VerifyMlbbModal from '@/Components/NetworkAwards/VerifyMlbbModal';
 import VoteSubmittedModal from '@/Components/NetworkAwards/VoteSubmittedModal';
 import { getNominationForm } from '@/data/networkAwardsData';
 import MainLayout from '@/Layouts/MainLayout';
-import { Head, router } from '@inertiajs/react';
-import { ChevronDown } from 'lucide-react';
+import { Head, router, usePage } from '@inertiajs/react';
+import axios from 'axios';
+import { AlertCircle, ChevronDown, Loader2, ShieldCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 const FIELD_CLASS =
@@ -12,24 +14,64 @@ const FIELD_CLASS =
 /**
  * Nomination form (Figma mobile: stacked, no category title; desktop: title + 2-col).
  *
- * @param {{ category?: string }} props
+ * @param {{
+ *   category?: string;
+ *   verifiedMlbb?: object | null;
+ *   organizationOptions?: string[];
+ * }} props
  */
 export default function Nominate({
     category: categoryId = 'student-talent-of-the-year',
+    verifiedMlbb: initialVerifiedMlbb = null,
+    organizationOptions = [],
 }) {
+    const { auth } = usePage().props;
     const form = useMemo(() => getNominationForm(categoryId), [categoryId]);
 
+    const resolvedFields = useMemo(() => {
+        if (!Array.isArray(organizationOptions) || organizationOptions.length === 0) {
+            return form.fields;
+        }
+        return form.fields.map((field) => {
+            if (field.type === 'select' && field.name === 'organizationName') {
+                const merged = Array.from(
+                    new Set([...organizationOptions, ...(field.options ?? [])]),
+                );
+                return { ...field, options: merged };
+            }
+            return field;
+        });
+    }, [form.fields, organizationOptions]);
+
+    const defaultFullname = auth?.user?.name ?? '';
+
+    const [verifiedMlbb, setVerifiedMlbb] = useState(initialVerifiedMlbb);
     const [values, setValues] = useState(() =>
-        Object.fromEntries(form.fields.map((field) => [field.name, ''])),
+        Object.fromEntries(
+            resolvedFields.map((field) => [
+                field.name,
+                field.name === 'fullname' ? defaultFullname : '',
+            ]),
+        ),
     );
+    const [submitting, setSubmitting] = useState(false);
+    const [errorMessage, setErrorMessage] = useState('');
+    const [verifyOpen, setVerifyOpen] = useState(false);
+    const [pendingSubmit, setPendingSubmit] = useState(false);
     const [submittedOpen, setSubmittedOpen] = useState(false);
 
     useEffect(() => {
         setValues(
-            Object.fromEntries(form.fields.map((field) => [field.name, ''])),
+            Object.fromEntries(
+                resolvedFields.map((field) => [
+                    field.name,
+                    field.name === 'fullname' ? defaultFullname : '',
+                ]),
+            ),
         );
+        setErrorMessage('');
         setSubmittedOpen(false);
-    }, [form]);
+    }, [form, defaultFullname]);
 
     const backHref =
         form.track === 'organization'
@@ -38,11 +80,82 @@ export default function Nominate({
 
     const setField = (name, value) => {
         setValues((prev) => ({ ...prev, [name]: value }));
+        if (errorMessage) setErrorMessage('');
     };
 
-    const handleSubmit = (event) => {
+    const submitNomination = async () => {
+        const nominatorName = (values.fullname ?? '').trim();
+        const nomineeName = (
+            values.organizationName ??
+            values.nomineeName ??
+            ''
+        ).trim();
+        const reason = (values.reason ?? '').trim();
+
+        if (!nominatorName || !nomineeName || !reason) {
+            setErrorMessage('Please fill out all required fields before submitting.');
+            return;
+        }
+
+        if (reason.length < 5) {
+            setErrorMessage('Please provide a brief reason (at least 5 characters).');
+            return;
+        }
+
+        setSubmitting(true);
+        setErrorMessage('');
+
+        try {
+            await axios.post('/api/awards/nominate', {
+                award_id: form.id,
+                award_type: form.track,
+                nominator_name: nominatorName,
+                nominee_name: nomineeName,
+                reason,
+            });
+
+            setSubmittedOpen(true);
+        } catch (err) {
+            const status = err?.response?.status;
+            const data = err?.response?.data;
+
+            if (status === 401 && data?.needs_verification) {
+                setPendingSubmit(true);
+                setVerifyOpen(true);
+                return;
+            }
+
+            const firstValidationError = data?.errors
+                ? Object.values(data.errors).flat()[0]
+                : null;
+
+            setErrorMessage(
+                firstValidationError ||
+                    data?.message ||
+                    'An error occurred while submitting your nomination. Please try again.',
+            );
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleSubmit = async (event) => {
         event.preventDefault();
-        setSubmittedOpen(true);
+        if (!verifiedMlbb?.ml_id) {
+            setPendingSubmit(true);
+            setVerifyOpen(true);
+            return;
+        }
+        await submitNomination();
+    };
+
+    const handleVerified = async (profile) => {
+        setVerifiedMlbb(profile);
+        setVerifyOpen(false);
+        if (pendingSubmit) {
+            setPendingSubmit(false);
+            await submitNomination();
+        }
     };
 
     const handleNominateAgain = () => {
@@ -64,6 +177,21 @@ export default function Nominate({
                 <h1 className="mt-8 hidden text-center text-2xl font-semibold text-white sm:text-3xl lg:block">
                     {form.title}
                 </h1>
+
+                {verifiedMlbb?.ml_id ? (
+                    <div className="mt-4 flex justify-center">
+                        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-4 py-1.5 text-xs font-medium text-emerald-300">
+                            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                            <span>
+                                Verified MLBB:{' '}
+                                <strong className="text-white">
+                                    {verifiedMlbb.ml_ign}
+                                </strong>{' '}
+                                ({verifiedMlbb.ml_id})
+                            </span>
+                        </div>
+                    </div>
+                ) : null}
 
                 <div className="mt-6 grid gap-8 lg:mt-10 lg:grid-cols-2 lg:gap-12">
                     <div className="space-y-4 sm:space-y-5">
@@ -89,8 +217,15 @@ export default function Nominate({
                         onSubmit={handleSubmit}
                         className="rounded-xl border border-[#FBBF24]/80 bg-[#121212] p-4 sm:p-6"
                     >
+                        {errorMessage ? (
+                            <div className="mb-5 flex items-start gap-2.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-3 text-sm text-red-300">
+                                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                                <span>{errorMessage}</span>
+                            </div>
+                        ) : null}
+
                         <div className="space-y-5">
-                            {form.fields.map((field) => (
+                            {resolvedFields.map((field) => (
                                 <div key={field.name} className="space-y-2">
                                     <label
                                         htmlFor={`nominate-${field.name}`}
@@ -104,6 +239,7 @@ export default function Nominate({
                                             id={`nominate-${field.name}`}
                                             name={field.name}
                                             rows={5}
+                                            required
                                             placeholder={field.placeholder}
                                             value={values[field.name] ?? ''}
                                             onChange={(event) =>
@@ -121,6 +257,7 @@ export default function Nominate({
                                             <select
                                                 id={`nominate-${field.name}`}
                                                 name={field.name}
+                                                required
                                                 value={values[field.name] ?? ''}
                                                 onChange={(event) =>
                                                     setField(
@@ -157,6 +294,7 @@ export default function Nominate({
                                             id={`nominate-${field.name}`}
                                             name={field.name}
                                             type="text"
+                                            required
                                             placeholder={field.placeholder}
                                             value={values[field.name] ?? ''}
                                             onChange={(event) =>
@@ -174,13 +312,30 @@ export default function Nominate({
 
                         <button
                             type="submit"
-                            className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center rounded-lg bg-[#FBBF24] px-6 text-base font-bold text-black transition-colors hover:bg-[#FCD34D]"
+                            disabled={submitting}
+                            className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#FBBF24] px-6 text-base font-bold text-black transition-colors hover:bg-[#FCD34D] disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            Submit
+                            {submitting ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                    Submitting...
+                                </>
+                            ) : (
+                                'Submit'
+                            )}
                         </button>
                     </form>
                 </div>
             </AwardsShell>
+
+            <VerifyMlbbModal
+                isOpen={verifyOpen}
+                onVerified={handleVerified}
+                onCancel={() => {
+                    setVerifyOpen(false);
+                    setPendingSubmit(false);
+                }}
+            />
 
             <VoteSubmittedModal
                 isOpen={submittedOpen}

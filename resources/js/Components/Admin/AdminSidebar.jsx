@@ -75,6 +75,7 @@ const NAV_SECTIONS = [
         title: "The MSL Network",
         items: [
             { id: 'home-network-organizations', label: 'MSL Network Organizations', href: '/admin/home-page/network-organizations', icon: Building2, permission: 'manage_network_organizations|manage_homepage' },
+            { id: 'network-awards', label: 'MSL Network Awards', href: '/admin/network-awards', icon: Trophy, permission: 'manage_network_awards|manage_homepage' },
         ],
     },
     {

@@ -37,6 +37,7 @@ class AdminPermissionController extends Controller
             ['id' => 'manage_statistics', 'name' => 'About Section Statistics Counters', 'description' => 'Configure live database counts or custom milestone counters displayed in the About MSL section', 'group' => 'Website content'],
             ['id' => 'manage_programs', 'name' => 'Our Programs', 'description' => 'Manage featured MSL programs, cards, links, and homepage bookmarks', 'group' => 'Website content'],
             ['id' => 'manage_network_organizations', 'name' => 'MSL Network Organizations', 'description' => 'Manage partner and campus organization logos and links in the MSL Network marquee', 'group' => 'Website content'],
+            ['id' => 'manage_network_awards', 'name' => 'MSL Network Awards', 'description' => 'Manage MSL Network Awards finalists, review nominations, view live vote tallies, and export CSV reports', 'group' => 'Website content'],
             ['id' => 'manage_campus_community', 'name' => 'MSL Campus Community', 'description' => 'Manage community voice stories, quotes, and student highlights', 'group' => 'Website content'],
             ['id' => 'manage_homepage', 'name' => 'Home Page (All Sections)', 'description' => 'Full access to all homepage sections (Statistics, Programs, MSL Campus Community, MSL Network Organizations)', 'group' => 'Website content'],
             ['id' => 'manage_share_links', 'name' => 'Short Links', 'description' => 'Manage marketing short URLs, QR codes, and tracking redirects', 'group' => 'Website content'],
