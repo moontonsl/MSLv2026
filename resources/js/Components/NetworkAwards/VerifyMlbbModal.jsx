@@ -8,6 +8,8 @@ const INPUT_CLASS =
 
 /**
  * MLBB Account Verification Modal for MSL Network Awards (Nominations & Voting).
+ * Step 1: Figma notice modal (Continue / Cancel)
+ * Step 2: Inline MLBB ID + Server ID + In-Game Verification Code
  *
  * @param {{
  *   isOpen: boolean;
@@ -22,6 +24,7 @@ export default function VerifyMlbbModal({
     onVerified,
     onCancel,
 }) {
+    const [step, setStep] = useState('notice');
     const [roleId, setRoleId] = useState('');
     const [zoneId, setZoneId] = useState('');
     const [code, setCode] = useState('');
@@ -34,6 +37,7 @@ export default function VerifyMlbbModal({
 
     useEffect(() => {
         if (!isOpen) {
+            setStep('notice');
             setError('');
             setInfo('');
             setSending(false);
@@ -118,6 +122,49 @@ export default function VerifyMlbbModal({
             setVerifying(false);
         }
     };
+
+    if (step === 'notice') {
+        return (
+            <BaseModal
+                isOpen={isOpen}
+                onClose={onCancel}
+                hideHeader
+                showCloseButton={false}
+                scrollable={false}
+                maxWidth="max-w-md"
+                panelClassName="border border-[#8A6800]"
+                footer={
+                    <div className="flex flex-col gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setStep('form')}
+                            className="min-h-[48px] w-full rounded-lg bg-[#FBBF24] px-4 text-sm font-bold text-black transition-colors hover:bg-[#FCD34D]"
+                        >
+                            Continue
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onCancel}
+                            className="min-h-[48px] w-full rounded-lg bg-[#2a2a2a] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#333333]"
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                }
+            >
+                <div className="space-y-4 px-2 pb-2 pt-4 text-center">
+                    <h2 className="text-xl font-bold text-white sm:text-2xl">
+                        Verify your MLBB Account
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[#D1D5DB] sm:text-base">
+                        You will be redirected to log in and verify your Mobile
+                        Legends account. This step confirms your MLBB profile
+                        before submitting your entry.
+                    </p>
+                </div>
+            </BaseModal>
+        );
+    }
 
     return (
         <BaseModal

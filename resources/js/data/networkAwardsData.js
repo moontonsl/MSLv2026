@@ -145,7 +145,7 @@ export const NOMINATION_FORMS = {
                 name: 'nomineeName',
                 label: 'Name of Nominee',
                 type: 'text',
-                placeholder: 'MSL Organization',
+                placeholder: 'Juan Dela Cruz',
             },
             {
                 name: 'reason',
@@ -213,7 +213,7 @@ export const NOMINATION_FORMS = {
                 name: 'nomineeName',
                 label: 'Name of Nominee',
                 type: 'text',
-                placeholder: 'MSL Organization',
+                placeholder: 'Juan Dela Cruz',
             },
             {
                 name: 'reason',
@@ -246,7 +246,7 @@ export const NOMINATION_FORMS = {
                 name: 'nomineeName',
                 label: 'Name of Nominee',
                 type: 'text',
-                placeholder: 'MSL Organization',
+                placeholder: 'Juan Dela Cruz',
             },
             {
                 name: 'reason',

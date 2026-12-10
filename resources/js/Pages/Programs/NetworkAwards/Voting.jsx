@@ -187,7 +187,7 @@ export default function Voting({
                 <div className="mt-8 grid grid-cols-2 justify-items-center gap-3 sm:mt-10 sm:gap-4 md:gap-5 lg:flex lg:flex-wrap lg:justify-center lg:gap-6">
                     {activeNominees.map((nominee, index) => {
                         const selected = selectedId === nominee.id;
-                        const dimmed = Boolean(selectedId) && !selected;
+                        const dimmed = hasAlreadyVoted && !selected;
                         const isLastOdd =
                             index === total - 1 && total % 2 === 1;
 
