@@ -6,6 +6,7 @@ use App\Models\AdminUser;
 use App\Models\AwardNomination;
 use App\Models\AwardNominee;
 use App\Models\AwardVote;
+use App\Models\CommunityDirectoryEntry;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -16,10 +17,20 @@ class NetworkAwardsTest extends TestCase
 
     public function test_public_awards_and_voting_pages_render(): void
     {
+        CommunityDirectoryEntry::create([
+            'school' => 'University of Santo Tomas',
+            'community' => 'UST Teletigers Esports Club',
+            'region' => 'NCR',
+            'tier' => 'Level III',
+            'members' => 120,
+            'is_active' => true,
+        ]);
+
         $this->get('/Awards')->assertOk();
         $this->get('/Awards/Individual')->assertOk();
         $this->get('/Awards/Organization')->assertOk();
         $this->get('/Awards/Nominate/org')->assertOk();
+        $this->get('/Awards/Nominate/rising')->assertOk();
         $this->get('/MNA')->assertOk();
         $this->get('/MNA/v/Org')->assertOk();
         $this->get('/MNA/v/Student')->assertOk();

@@ -76,9 +76,9 @@ class NetworkAwardsController extends Controller
             $organizationOptions = CommunityDirectoryEntry::query()
                 ->where('is_active', true)
                 ->orderBy('school')
-                ->get(['community_name', 'school'])
+                ->get(['community', 'school'])
                 ->map(function (CommunityDirectoryEntry $entry) {
-                    $name = trim((string) $entry->community_name);
+                    $name = trim((string) $entry->community);
                     $school = trim((string) $entry->school);
 
                     if ($name !== '' && $school !== '') {
