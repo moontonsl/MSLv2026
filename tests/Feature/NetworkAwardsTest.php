@@ -60,15 +60,15 @@ class NetworkAwardsTest extends TestCase
     public function test_guest_can_verify_mlbb_and_submit_nominations_with_duplicate_guard(): void
     {
         $this->postJson('/api/awards/mlbb/verify-vc', [
-            'role_id' => '165865941',
-            'zone_id' => '3232',
+            'role_id' => '123456789',
+            'zone_id' => '1234',
             'ml_vc' => '0011',
         ])->assertOk()->assertJson(['success' => true]);
 
         $payload = [
             'award_id' => 'organization-of-the-year',
             'award_type' => 'organization',
-            'nominator_name' => 'Sam Belen',
+            'nominator_name' => 'Juan Dela Cruz',
             'nominee_name' => 'UST Teletigers',
             'reason' => 'Strong community programs and consistent event execution.',
         ];

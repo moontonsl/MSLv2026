@@ -225,7 +225,7 @@ export default function VerifyMlbbModal({
                         <input
                             type="text"
                             inputMode="numeric"
-                            placeholder="e.g. 165865941"
+                            placeholder="e.g. 123456789"
                             value={roleId}
                             onChange={(e) => setRoleId(e.target.value)}
                             className={INPUT_CLASS}
@@ -238,7 +238,7 @@ export default function VerifyMlbbModal({
                         <input
                             type="text"
                             inputMode="numeric"
-                            placeholder="e.g. 3232"
+                            placeholder="e.g. 1234"
                             value={zoneId}
                             onChange={(e) => setZoneId(e.target.value)}
                             className={INPUT_CLASS}
