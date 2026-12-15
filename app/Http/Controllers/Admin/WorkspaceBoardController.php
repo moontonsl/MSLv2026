@@ -1,0 +1,329 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\AdminUser;
+use App\Models\Workspace;
+use App\Models\WorkspaceActivity;
+use App\Models\WorkspaceBoard;
+use App\Models\WorkspaceBoardMember;
+use App\Models\WorkspaceCard;
+use App\Models\WorkspaceList;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class WorkspaceBoardController extends Controller
+{
+    public function show(Request $request, Workspace $workspace, WorkspaceBoard $board): Response
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        $workspace->load('members.adminUser:id,name,email,role');
+        $board->load([
+            'members.adminUser:id,name,email,role',
+            'lists.cards.checklists',
+            'lists.cards.comments.author:id,name,email',
+        ]);
+
+        abort_unless($board->canView($admin), 403);
+
+        // Effective member roster for assigning cards (workspace members + board-specific overrides)
+        $memberMap = [];
+        if ($board->visibility === 'workspace') {
+            foreach ($workspace->members as $wm) {
+                if (!$wm->adminUser) continue;
+                $memberMap[$wm->admin_user_id] = [
+                    'id' => $wm->id,
+                    'board_member_id' => null,
+                    'admin_user_id' => $wm->admin_user_id,
+                    'name' => $wm->adminUser->name,
+                    'email' => $wm->adminUser->email,
+                    'access_role' => $wm->access_role,
+                    'team_role' => $wm->team_role,
+                    'source' => 'workspace',
+                ];
+            }
+        }
+        foreach ($board->members as $bm) {
+            if (!$bm->adminUser) continue;
+            $memberMap[$bm->admin_user_id] = [
+                'id' => $bm->id,
+                'board_member_id' => $bm->id,
+                'admin_user_id' => $bm->admin_user_id,
+                'name' => $bm->adminUser->name,
+                'email' => $bm->adminUser->email,
+                'access_role' => $bm->access_role,
+                'team_role' => $bm->team_role,
+                'source' => 'board',
+            ];
+        }
+
+        $lists = $board->lists->map(function (WorkspaceList $list) {
+            return [
+                'id' => $list->id,
+                'board_id' => $list->board_id,
+                'title' => $list->title,
+                'position' => $list->position,
+                'cards' => $list->cards->map(fn (WorkspaceCard $card) => [
+                    'id' => $card->id,
+                    'list_id' => $card->list_id,
+                    'board_id' => $card->board_id,
+                    'title' => $card->title,
+                    'description' => $card->description ?? '',
+                    'position' => $card->position,
+                    'priority' => $card->priority,
+                    'labels' => $card->labels ?? [],
+                    'assignee_ids' => $card->assignee_ids ?? [],
+                    'due_date' => $card->due_date?->format('Y-m-d'),
+                    'cover_color' => $card->cover_color,
+                    'created_at' => $card->created_at?->toIso8601String(),
+                    'checklists' => $card->checklists->map(fn ($item) => [
+                        'id' => $item->id,
+                        'title' => $item->title,
+                        'is_completed' => $item->is_completed,
+                        'position' => $item->position,
+                    ])->values(),
+                    'comments' => $card->comments->map(fn ($c) => [
+                        'id' => $c->id,
+                        'admin_user_id' => $c->admin_user_id,
+                        'author_name' => $c->author?->name ?? 'Unknown',
+                        'body' => $c->body,
+                        'created_at' => $c->created_at?->diffForHumans(),
+                    ])->values(),
+                ])->values(),
+            ];
+        })->values();
+
+        $activities = $board->activities()
+            ->with('actor:id,name,email')
+            ->take(30)
+            ->get()
+            ->map(fn (WorkspaceActivity $a) => [
+                'id' => $a->id,
+                'actor_name' => $a->actor?->name ?? 'System',
+                'action' => $a->action,
+                'meta' => $a->meta ?? [],
+                'created_at' => $a->created_at?->diffForHumans(),
+            ])
+            ->values();
+
+        $staffUsers = AdminUser::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'role'])
+            ->map(fn (AdminUser $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role' => $u->role,
+            ])
+            ->values();
+
+        return Inertia::render('Admin/Workspace/Board', [
+            'workspace' => [
+                'id' => $workspace->id,
+                'name' => $workspace->name,
+                'slug' => $workspace->slug,
+                'accent_color' => $workspace->accent_color,
+            ],
+            'board' => [
+                'id' => $board->id,
+                'workspace_id' => $board->workspace_id,
+                'title' => $board->title,
+                'description' => $board->description,
+                'visibility' => $board->visibility,
+                'cover_theme' => $board->cover_theme,
+                'is_starred' => $board->is_starred,
+                'access_role' => $board->effectiveAccessRole($admin),
+                'can_edit' => $board->canEdit($admin),
+                'can_manage' => $board->canManage($admin),
+                'is_monitoring_only' => !$board->canEdit($admin) && ($admin->hasPermission('monitor_workspaces')),
+            ],
+            'members' => array_values($memberMap),
+            'lists' => $lists,
+            'activities' => $activities,
+            'staffUsers' => $staffUsers,
+            'teamRoles' => Workspace::TEAM_ROLES,
+            'accessRoles' => Workspace::ACCESS_ROLES,
+            'coverThemes' => WorkspaceBoard::COVER_THEMES,
+            'priorities' => WorkspaceCard::PRIORITIES,
+            'currentAdminId' => $admin->id,
+        ]);
+    }
+
+    public function store(Request $request, Workspace $workspace): RedirectResponse
+    {
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($workspace->canEdit($admin), 403);
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:160'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'visibility' => ['required', 'string', 'in:' . implode(',', WorkspaceBoard::VISIBILITIES)],
+            'cover_theme' => ['nullable', 'string', 'in:' . implode(',', WorkspaceBoard::COVER_THEMES)],
+            'seed_default_lists' => ['nullable', 'boolean'],
+        ]);
+
+        $board = WorkspaceBoard::create([
+            'workspace_id' => $workspace->id,
+            'title' => trim($validated['title']),
+            'description' => isset($validated['description']) ? trim($validated['description']) : null,
+            'visibility' => $validated['visibility'],
+            'cover_theme' => $validated['cover_theme'] ?: 'gold-obsidian',
+            'created_by' => $admin->id,
+        ]);
+
+        $wsMember = $workspace->membershipFor($admin);
+        WorkspaceBoardMember::create([
+            'board_id' => $board->id,
+            'admin_user_id' => $admin->id,
+            'access_role' => 'owner',
+            'team_role' => $wsMember?->team_role ?? ($admin->isSuperAdmin() ? 'Admin' : 'Team Lead'),
+        ]);
+
+        if ($validated['seed_default_lists'] ?? true) {
+            foreach (['Backlog', 'To Do', 'In Progress', 'In Review', 'Done'] as $index => $listTitle) {
+                WorkspaceList::create([
+                    'board_id' => $board->id,
+                    'title' => $listTitle,
+                    'position' => $index,
+                ]);
+            }
+        }
+
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'created_board',
+            'meta' => ['title' => $board->title],
+        ]);
+
+        return redirect()->route('admin.workspaces.boards.show', [
+            'workspace' => $workspace->id,
+            'board' => $board->id,
+        ])->with('success', "Board \"{$board->title}\" created.");
+    }
+
+    public function update(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canManage($admin), 403);
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:160'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'visibility' => ['required', 'string', 'in:' . implode(',', WorkspaceBoard::VISIBILITIES)],
+            'cover_theme' => ['required', 'string', 'in:' . implode(',', WorkspaceBoard::COVER_THEMES)],
+        ]);
+
+        $board->update([
+            'title' => trim($validated['title']),
+            'description' => isset($validated['description']) ? trim($validated['description']) : null,
+            'visibility' => $validated['visibility'],
+            'cover_theme' => $validated['cover_theme'],
+        ]);
+
+        return back()->with('success', 'Board settings updated.');
+    }
+
+    public function toggleStar(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canView($admin), 403);
+
+        $board->update(['is_starred' => !$board->is_starred]);
+
+        return back();
+    }
+
+    public function destroy(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canManage($admin), 403);
+
+        $board->delete();
+
+        return redirect()->route('admin.workspaces.index')->with('success', 'Board deleted.');
+    }
+
+    public function addMember(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canManage($admin), 403);
+
+        $validated = $request->validate([
+            'admin_user_id' => ['required', 'integer', 'exists:admin_users,id'],
+            'access_role' => ['required', 'string', 'in:' . implode(',', Workspace::ACCESS_ROLES)],
+            'team_role' => ['required', 'string', 'in:' . implode(',', Workspace::TEAM_ROLES)],
+        ]);
+
+        WorkspaceBoardMember::updateOrCreate(
+            [
+                'board_id' => $board->id,
+                'admin_user_id' => $validated['admin_user_id'],
+            ],
+            [
+                'access_role' => $validated['access_role'],
+                'team_role' => $validated['team_role'],
+            ]
+        );
+
+        $targetUser = AdminUser::find($validated['admin_user_id']);
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'added_board_member',
+            'meta' => [
+                'member_name' => $targetUser?->name,
+                'access_role' => $validated['access_role'],
+                'team_role' => $validated['team_role'],
+            ],
+        ]);
+
+        return back()->with('success', 'Member added to board.');
+    }
+
+    public function updateMember(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceBoardMember $member): RedirectResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id && $member->board_id === $board->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canManage($admin), 403);
+
+        $validated = $request->validate([
+            'access_role' => ['required', 'string', 'in:' . implode(',', Workspace::ACCESS_ROLES)],
+            'team_role' => ['required', 'string', 'in:' . implode(',', Workspace::TEAM_ROLES)],
+        ]);
+
+        $member->update($validated);
+
+        return back()->with('success', 'Board member role updated.');
+    }
+
+    public function removeMember(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceBoardMember $member): RedirectResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id && $member->board_id === $board->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canManage($admin), 403);
+
+        $member->delete();
+
+        return back()->with('success', 'Member removed from board.');
+    }
+}

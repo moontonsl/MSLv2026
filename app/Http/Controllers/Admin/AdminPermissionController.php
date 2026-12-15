@@ -50,6 +50,10 @@ class AdminPermissionController extends Controller
             ['id' => 'manage_oppo_settings', 'name' => 'Oppo Settings', 'description' => 'Manage brand partnership banners and promotional integration', 'group' => 'Special modules'],
             ['id' => 'manage_violation_reports', 'name' => 'Violation Reports', 'description' => 'Review and process student code of conduct breach reports', 'group' => 'Special modules'],
             ['id' => 'manage_audit_logs', 'name' => 'Audit Trail', 'description' => 'Inspect comprehensive back-office operational audit logs', 'group' => 'Special modules'],
+
+            ['id' => 'access_workspace', 'name' => 'Team Workspace', 'description' => 'Access assigned Trello-style team workspaces, Kanban boards, and task cards', 'group' => 'Workspace & Projects'],
+            ['id' => 'manage_workspaces', 'name' => 'Manage Workspaces', 'description' => 'Create new team workspaces, boards, and manage workspace member roles', 'group' => 'Workspace & Projects'],
+            ['id' => 'monitor_workspaces', 'name' => 'Monitor All Workspaces', 'description' => 'Admin monitoring oversight across all team workspaces, boards, workload, and activity logs', 'group' => 'Workspace & Projects'],
         ];
     }
 
@@ -121,6 +125,28 @@ class AdminPermissionController extends Controller
                     'access_admin_dashboard',
                     'manage_audit_logs',
                     'manage_violation_reports',
+                ],
+            ],
+            [
+                'id' => 'team_lead',
+                'name' => 'Team Lead',
+                'description' => 'Leads product/engineering sprints, creates workspaces & boards, and manages team members.',
+                'color' => 'amber',
+                'permissions' => [
+                    'access_admin_dashboard',
+                    'access_workspace',
+                    'manage_workspaces',
+                    'monitor_workspaces',
+                ],
+            ],
+            [
+                'id' => 'dev_designer',
+                'name' => 'Dev & UI/UX Member',
+                'description' => 'For Backend Devs, Frontend Devs, and UI/UX Designers collaborating on assigned Kanban boards.',
+                'color' => 'cyan',
+                'permissions' => [
+                    'access_admin_dashboard',
+                    'access_workspace',
                 ],
             ],
             [

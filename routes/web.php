@@ -24,6 +24,9 @@ use App\Http\Controllers\Admin\RegionalAdminManagementController;
 use App\Http\Controllers\Admin\SchoolManagementController;
 use App\Http\Controllers\Admin\CommunityDirectoryController;
 use App\Http\Controllers\Admin\NetworkAwardsAdminController;
+use App\Http\Controllers\Admin\WorkspaceBoardController;
+use App\Http\Controllers\Admin\WorkspaceController;
+use App\Http\Controllers\Admin\WorkspaceKanbanController;
 use App\Http\Controllers\Admin\CarouselController;
 use App\Http\Controllers\Admin\EventPhotoController;
 use App\Http\Controllers\Admin\EventCalendarController;
@@ -599,6 +602,46 @@ Route::middleware(['auth:admin', 'admin', 'admin.audit'])->group(function () {
     Route::get('/admin/network-awards/export/votes', [NetworkAwardsAdminController::class, 'exportVotes'])
         ->middleware('admin.permission:manage_network_awards|manage_homepage')
         ->name('admin.network-awards.export.votes');
+
+    // Trello-style Team Workspace & Kanban Boards
+    Route::middleware('admin.permission:access_workspace|manage_workspaces|monitor_workspaces')->group(function () {
+        Route::get('/admin/workspaces', [WorkspaceController::class, 'index'])->name('admin.workspaces.index');
+        Route::post('/admin/workspaces', [WorkspaceController::class, 'store'])->name('admin.workspaces.store');
+        Route::put('/admin/workspaces/{workspace}', [WorkspaceController::class, 'update'])->name('admin.workspaces.update');
+        Route::delete('/admin/workspaces/{workspace}', [WorkspaceController::class, 'destroy'])->name('admin.workspaces.destroy');
+
+        Route::post('/admin/workspaces/{workspace}/members', [WorkspaceController::class, 'addMember'])->name('admin.workspaces.members.add');
+        Route::patch('/admin/workspaces/{workspace}/members/{member}', [WorkspaceController::class, 'updateMember'])->name('admin.workspaces.members.update');
+        Route::delete('/admin/workspaces/{workspace}/members/{member}', [WorkspaceController::class, 'removeMember'])->name('admin.workspaces.members.remove');
+
+        Route::post('/admin/workspaces/{workspace}/boards', [WorkspaceBoardController::class, 'store'])->name('admin.workspaces.boards.store');
+        Route::get('/admin/workspaces/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'show'])->name('admin.workspaces.boards.show');
+        Route::put('/admin/workspaces/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'update'])->name('admin.workspaces.boards.update');
+        Route::patch('/admin/workspaces/{workspace}/boards/{board}/star', [WorkspaceBoardController::class, 'toggleStar'])->name('admin.workspaces.boards.star');
+        Route::delete('/admin/workspaces/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'destroy'])->name('admin.workspaces.boards.destroy');
+
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/members', [WorkspaceBoardController::class, 'addMember'])->name('admin.workspaces.boards.members.add');
+        Route::patch('/admin/workspaces/{workspace}/boards/{board}/members/{member}', [WorkspaceBoardController::class, 'updateMember'])->name('admin.workspaces.boards.members.update');
+        Route::delete('/admin/workspaces/{workspace}/boards/{board}/members/{member}', [WorkspaceBoardController::class, 'removeMember'])->name('admin.workspaces.boards.members.remove');
+
+        // Kanban JSON APIs (lists, cards, drag-and-drop, checklists, comments)
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/lists', [WorkspaceKanbanController::class, 'storeList'])->name('admin.workspaces.lists.store');
+        Route::patch('/admin/workspaces/{workspace}/boards/{board}/lists/{list}', [WorkspaceKanbanController::class, 'updateList'])->name('admin.workspaces.lists.update');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/lists/reorder', [WorkspaceKanbanController::class, 'reorderLists'])->name('admin.workspaces.lists.reorder');
+        Route::delete('/admin/workspaces/{workspace}/boards/{board}/lists/{list}', [WorkspaceKanbanController::class, 'destroyList'])->name('admin.workspaces.lists.destroy');
+
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/lists/{list}/cards', [WorkspaceKanbanController::class, 'storeCard'])->name('admin.workspaces.cards.store');
+        Route::patch('/admin/workspaces/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'updateCard'])->name('admin.workspaces.cards.update');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/move', [WorkspaceKanbanController::class, 'moveCard'])->name('admin.workspaces.cards.move');
+        Route::delete('/admin/workspaces/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'destroyCard'])->name('admin.workspaces.cards.destroy');
+
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/checklists', [WorkspaceKanbanController::class, 'storeChecklistItem'])->name('admin.workspaces.checklists.store');
+        Route::patch('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/checklists/{checklist}', [WorkspaceKanbanController::class, 'toggleChecklistItem'])->name('admin.workspaces.checklists.toggle');
+        Route::delete('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/checklists/{checklist}', [WorkspaceKanbanController::class, 'destroyChecklistItem'])->name('admin.workspaces.checklists.destroy');
+
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/comments', [WorkspaceKanbanController::class, 'storeComment'])->name('admin.workspaces.comments.store');
+        Route::delete('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/comments/{comment}', [WorkspaceKanbanController::class, 'destroyComment'])->name('admin.workspaces.comments.destroy');
+    });
 
     Route::get('/Admin/FAQs', [FaqController::class, 'index'])
         ->middleware('admin.permission:manage_faq')->name('admin.faq');

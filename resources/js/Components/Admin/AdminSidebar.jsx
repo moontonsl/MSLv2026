@@ -3,7 +3,7 @@ import {
     LayoutGrid, Megaphone, MessageSquare, Gauge, Shield, Users,
     CalendarDays, Image, Settings, Trophy, UserCog, Link2,
     AlertTriangle, ClipboardCheck, ClipboardList, School, MapPin, X,
-    ChevronDown, Images, BarChart3, Building2, Layers, Quote, Globe2,
+    ChevronDown, Images, BarChart3, Building2, Layers, Quote, Globe2, Kanban,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -42,6 +42,7 @@ const NAV_SECTIONS = [
         title: "Overview",
         items: [
             { id: 'dashboard', label: 'Dashboard', href: '/Admin/Dashboard', icon: Gauge, permission: 'access_admin_dashboard' },
+            { id: 'team-workspace', label: 'Team Workspace', href: '/admin/workspaces', icon: Kanban, permission: 'access_workspace|manage_workspaces|monitor_workspaces' },
         ],
     },
     {
