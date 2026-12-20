@@ -30,3 +30,5 @@ Thumbs.db
 /.agents/
 /docs
 *.md
+*.sql
+/moon_MSL_DB_NEW.sql
