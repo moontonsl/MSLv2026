@@ -10,7 +10,7 @@ import NewsletterSection from "./Components/NewsletterSection";
 import useNewsData from "./hooks/useNewsData";
 
 // Set to false when you want to use your database.
-const USE_DEMO_DATA = true;
+const USE_DEMO_DATA = false;
 
 const CATEGORIES = [
     { value: "Esports", label: "Esports" },
