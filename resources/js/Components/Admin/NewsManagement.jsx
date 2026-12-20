@@ -6,7 +6,7 @@ import { MODAL_ACTION_ICON_CLASS } from '@/Components/Admin/adminModalFormStyles
 import {
     formatNewsDisplayDate,
 } from '@/data/adminNewsData';
-import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Eye, ImageOff, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { router } from '@inertiajs/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -15,6 +15,41 @@ const ADD_BUTTON_CLASS =
 
 const SEARCH_CLASS =
     'w-full min-h-[44px] rounded-md border border-neutral-800 bg-[#1a1a1a] py-2.5 pl-10 pr-4 text-base text-white placeholder:text-gray-500 focus:ring-2 focus:ring-yellow-500 focus:outline-none md:text-sm';
+
+function NewsThumbnail({ images = [], title = '' }) {
+    const [failed, setFailed] = useState(false);
+    const primary = Array.isArray(images) && images.length > 0 ? images[0] : null;
+    const extraCount = Array.isArray(images) && images.length > 1 ? images.length - 1 : 0;
+
+    useEffect(() => {
+        setFailed(false);
+    }, [primary]);
+
+    if (!primary || failed) {
+        return (
+            <div className="flex h-12 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-neutral-700 bg-neutral-900/80 text-[10px] text-neutral-500">
+                <ImageOff className="h-3.5 w-3.5 mb-0.5" />
+                <span>No image</span>
+            </div>
+        );
+    }
+
+    return (
+        <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900">
+            <img
+                src={primary}
+                alt={title}
+                onError={() => setFailed(true)}
+                className="h-full w-full object-cover"
+            />
+            {extraCount > 0 ? (
+                <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 py-0.5 text-[10px] font-bold text-yellow-400">
+                    +{extraCount}
+                </span>
+            ) : null}
+        </div>
+    );
+}
 
 function mapFormToNewsItem(values, existingItem = null) {
     return {
@@ -234,6 +269,9 @@ export default function NewsManagement({ initialNews = [] }) {
                             <table className="w-full table-auto border-collapse">
                                 <thead>
                                     <tr>
+                                        <th className="pb-4 pr-4 text-left text-sm font-semibold text-white whitespace-nowrap w-24">
+                                            Image
+                                        </th>
                                         <th className="pb-4 pr-4 text-left text-sm font-semibold text-white">
                                             Title
                                         </th>
@@ -251,18 +289,24 @@ export default function NewsManagement({ initialNews = [] }) {
                                 <tbody>
                                     {filteredNews.map((item) => (
                                         <tr key={item.id}>
-                                            <td className="border-b border-neutral-800/50 py-4 pr-4 align-top">
+                                            <td className="border-b border-neutral-800/50 py-3 pr-4 align-middle">
+                                                <NewsThumbnail
+                                                    images={item.featuredImages}
+                                                    title={item.title}
+                                                />
+                                            </td>
+                                            <td className="border-b border-neutral-800/50 py-4 pr-4 align-middle">
                                                 <p className="max-w-xl break-words text-base font-bold text-white">
                                                     {item.title}
                                                 </p>
                                             </td>
-                                            <td className="border-b border-neutral-800/50 py-4 pr-4 align-top text-sm text-gray-300">
+                                            <td className="border-b border-neutral-800/50 py-4 pr-4 align-middle text-sm text-gray-300">
                                                 {item.writer}
                                             </td>
-                                            <td className="border-b border-neutral-800/50 py-4 pr-4 align-top text-sm text-gray-300 whitespace-nowrap">
+                                            <td className="border-b border-neutral-800/50 py-4 pr-4 align-middle text-sm text-gray-300 whitespace-nowrap">
                                                 {formatNewsDisplayDate(item.publishedDate)}
                                             </td>
-                                            <td className="border-b border-neutral-800/50 py-4 pr-4 text-right align-top whitespace-nowrap">
+                                            <td className="border-b border-neutral-800/50 py-4 pr-4 text-right align-middle whitespace-nowrap">
                                                 <div className="inline-flex justify-end">
                                                     {renderActions(item)}
                                                 </div>
@@ -279,13 +323,19 @@ export default function NewsManagement({ initialNews = [] }) {
                                     key={item.id}
                                     className="rounded-lg border border-neutral-800 bg-[#111111] p-4"
                                 >
-                                    <div className="mb-3 border-b border-neutral-800/60 pb-3">
-                                        <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-                                            Title
-                                        </p>
-                                        <p className="mt-1 break-words text-base font-bold text-white">
-                                            {item.title}
-                                        </p>
+                                    <div className="mb-3 flex items-start gap-3 border-b border-neutral-800/60 pb-3">
+                                        <NewsThumbnail
+                                            images={item.featuredImages}
+                                            title={item.title}
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
+                                                Title
+                                            </p>
+                                            <p className="mt-1 break-words text-base font-bold text-white">
+                                                {item.title}
+                                            </p>
+                                        </div>
                                     </div>
                                     <div className="mb-3 border-b border-neutral-800/60 pb-3">
                                         <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
