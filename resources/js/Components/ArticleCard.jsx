@@ -24,12 +24,12 @@ export default function ArticleCard({ article, articleClassName = '' }) {
             className={`relative group flex h-full w-full flex-col overflow-hidden rounded-lg border border-neutral-800 bg-[#111111] transition-all hover:-translate-y-1 hover:shadow-2xl md:rounded-2xl ${articleClassName}`}
         >
             <Link
-                href={`/news/${article.slug}`}
+                href={`/News/${article.slug}`}
                 className="flex min-h-0 flex-1 flex-col text-white no-underline visited:text-white hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A]"
             >
                 <div className="relative h-24 w-full shrink-0 overflow-hidden sm:h-32 md:h-56">
                     <img
-                        src={article.heroImage}
+                        src={article.heroImage || article.imageSrc}
                         alt=""
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                         loading="lazy"

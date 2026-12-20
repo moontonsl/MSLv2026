@@ -12,7 +12,10 @@ class NewsController extends Controller
     private function resolveImageUrl(?string $filename): string
     {
         if (empty($filename)) return '/images/default-news-placeholder.jpg';
-        return '/storage/news/' . $filename;
+        if (str_starts_with($filename, 'http://') || str_starts_with($filename, 'https://') || str_starts_with($filename, '/')) {
+            return $filename;
+        }
+        return '/storage/news/' . rawurlencode($filename);
     }
 
     // Fetch all articles for the main news page
@@ -106,7 +109,8 @@ class NewsController extends Controller
                     'category' => $a->news_state,
                     'readTime' => '3 min read',
                     'imageSrc' => $this->resolveImageUrl($a->news_img1),
-                    'href' => '/news/' . $a->news_canonical,
+                    'heroImage' => $this->resolveImageUrl($a->news_img1),
+                    'href' => '/News/' . $a->news_canonical,
                 ];
             });
 
