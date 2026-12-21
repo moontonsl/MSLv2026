@@ -13,7 +13,8 @@ class ImportLegacyMslData extends Command
         {--users= : Path to users.sql (defaults to base_path/users.sql)}
         {--news= : Path to msl_news_data.sql (defaults to base_path/msl_news_data.sql)}
         {--only=all : Import target: all, users, or news}
-        {--fresh : Truncate existing users and/or msl_news_data before importing (never touches admin_users)}';
+        {--fresh : Truncate existing users and/or msl_news_data before importing (never touches admin_users)}
+        {--fix-whitespace : Trim leading/trailing spaces on already-imported users and msl_news_data columns}';
 
     protected $description = 'Import legacy MSL-1 registered users and news articles from phpMyAdmin SQL dumps into MSLv2026.';
 
@@ -25,6 +26,11 @@ class ImportLegacyMslData extends Command
         $fresh = (bool) $this->option('fresh');
         $usersPath = $this->option('users') ?: base_path('users.sql');
         $newsPath = $this->option('news') ?: base_path('msl_news_data.sql');
+
+        if ((bool) $this->option('fix-whitespace')) {
+            $this->fixImportedWhitespace();
+            return self::SUCCESS;
+        }
 
         if (!in_array($only, ['all', 'users', 'news'], true)) {
             $this->error('Invalid --only option. Use all, users, or news.');
@@ -174,7 +180,7 @@ class ImportLegacyMslData extends Command
                 'suffix' => $this->truncate($suffix !== '' ? $suffix : null, 255),
                 'email' => $this->truncate($email, 255),
                 'email_verified_at' => $emailVerifiedAt,
-                'password' => (string) $cols[7],
+                'password' => trim((string) $cols[7]),
                 'remember_token' => $this->truncate($cols[8] ?? null, 100),
                 'username' => $this->truncate($username, 255),
                 'ml_id' => $this->truncate($mlId, 255),
@@ -335,6 +341,7 @@ class ImportLegacyMslData extends Command
                             $i++;
                         } else {
                             if ($c === "'") {
+                                $buf = '';
                                 $inStr = true;
                                 $wasStr = true;
                                 $i++;
@@ -413,5 +420,38 @@ class ImportLegacyMslData extends Command
     {
         if ($value === null) return null;
         return mb_strlen($value) > $max ? mb_substr($value, 0, $max) : $value;
+    }
+
+    private function fixImportedWhitespace(): void
+    {
+        $userCols = [
+            'password', 'remember_token', 'ml_server', 'ml_ign', 'ml_rank',
+            'rejection_reason', 'contact_number', 'facebook_link', 'course',
+            'university', 'year_level', 'studentId', 'proofOfEnrollment',
+            'region', 'island', 'squadAbbreviation', 'squadName',
+            'inGameRole', 'mainHero', 'user_type',
+        ];
+
+        $setClauses = array_map(
+            fn (string $col) => "`{$col}` = CASE WHEN `{$col}` IS NULL THEN NULL ELSE TRIM(`{$col}`) END",
+            $userCols
+        );
+
+        DB::statement('UPDATE `users` SET ' . implode(', ', $setClauses));
+
+        $newsCols = ['news_canonical', 'news_state', 'news_title', 'news_subtitle', 'news_writer', 'news_img1', 'news_img2', 'news_img3', 'news_content'];
+        $newsClauses = array_map(
+            fn (string $col) => "`{$col}` = CASE WHEN `{$col}` IS NULL THEN NULL ELSE TRIM(`{$col}`) END",
+            $newsCols
+        );
+        DB::statement('UPDATE `msl_news_data` SET ' . implode(', ', $newsClauses));
+
+        $badPasswords = DB::table('users')
+            ->where('password', 'not like', '$2y$%')
+            ->where('password', 'not like', '$2a$%')
+            ->where('password', 'not like', '$2b$%')
+            ->count();
+
+        $this->info("Whitespace trimmed on `users` and `msl_news_data`. Remaining non-bcrypt passwords: {$badPasswords}.");
     }
 }
