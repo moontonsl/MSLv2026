@@ -16,7 +16,7 @@ class EnsureCampusTournamentPageAccess
         $user = $request->user();
 
         $allowed = $user && match ($audience) {
-            'student-leader' => $this->authorization->hasActiveStudentLeaderAffiliation($user)
+            'student-leader' => $this->authorization->isStudentLeader($user)
                 && ! $this->authorization->canAccessReviewerPage($user),
             'regional-admin' => $this->authorization->canAccessReviewerPage($user),
             'player' => $this->authorization->canAccessPlayerPages($user),

@@ -19,7 +19,6 @@ use App\Http\Requests\ResubmitCampusTournamentRequest;
 use App\Http\Requests\StoreCampusTournamentRequest;
 use App\Models\Campus;
 use App\Models\CampusTournament;
-use App\Models\RegionAdmin;
 use App\Models\TournamentParticipant;
 use App\Models\TournamentTeam;
 use App\Models\TournamentTeamInvitation;
@@ -49,7 +48,7 @@ class CampusTournamentController extends Controller
         }
 
         // 2. Active Student Leader -> /Tournament/SL
-        if ($authorization->hasActiveStudentLeaderAffiliation($user)) {
+        if ($authorization->isStudentLeader($user)) {
             return redirect('/Tournament/StudentLeader');
         }
 
@@ -219,11 +218,7 @@ class CampusTournamentController extends Controller
         if ($isReviewer) {
             $pendingQuery = CampusTournament::pendingForReviewer($user);
         } else {
-            $campusIds = $user->campusAffiliations()
-                ->where('role', 'student_leader')
-                ->where('status', 'active')
-                ->pluck('campus_id');
-            $pendingQuery->whereIn('campus_id', $campusIds);
+            $pendingQuery->whereIn('campus_id', $authorization->studentLeaderCampusIds($user));
         }
 
         $approvalRequests = $pendingQuery
@@ -241,22 +236,14 @@ class CampusTournamentController extends Controller
 
         $rejectedRequests = CampusTournament::query()
             ->where('approval_status', CampusTournamentApprovalStatus::Rejected)
-            ->when(! $user->isCoreAdmin(), function ($q) use ($user, $isReviewer) {
+            ->when(! $user->isCoreAdmin(), function ($q) use ($user, $isReviewer, $authorization) {
                 if ($isReviewer) {
-                    $q->whereHas('campus.city', function ($cityQuery) use ($user): void {
-                        $cityQuery->whereIn('region_code', RegionAdmin::query()
-                            ->select('region_code')
-                            ->where('user_id', $user->id));
-                    });
+                    $authorization->scopeReviewerTournaments($q, $user);
 
                     return;
                 }
 
-                $campusIds = $user->campusAffiliations()
-                    ->where('role', 'student_leader')
-                    ->where('status', 'active')
-                    ->pluck('campus_id');
-                $q->whereIn('campus_id', $campusIds);
+                $q->whereIn('campus_id', $authorization->studentLeaderCampusIds($user));
             })
             ->with(['campus.institution', 'tournamentType'])
             ->latest('id')
@@ -275,17 +262,9 @@ class CampusTournamentController extends Controller
             ->where('approval_status', CampusTournamentApprovalStatus::Approved);
 
         if (! $user->isCoreAdmin() && $isReviewer) {
-            $managedTournamentsQuery->whereHas('campus.city', function ($cityQuery) use ($user): void {
-                $cityQuery->whereIn('region_code', RegionAdmin::query()
-                    ->select('region_code')
-                    ->where('user_id', $user->id));
-            });
+            $authorization->scopeReviewerTournaments($managedTournamentsQuery, $user);
         } elseif (! $isReviewer) {
-            $campusIds = $user->campusAffiliations()
-                ->where('role', 'student_leader')
-                ->where('status', 'active')
-                ->pluck('campus_id');
-            $managedTournamentsQuery->whereIn('campus_id', $campusIds);
+            $managedTournamentsQuery->whereIn('campus_id', $authorization->studentLeaderCampusIds($user));
         }
 
         $tournaments = $managedTournamentsQuery
@@ -400,8 +379,11 @@ class CampusTournamentController extends Controller
      * Shared read-only operations view for the host Student Leader, the
      * campus region's current Regional Admin, and Core/Super Admins.
      */
-    public function showOngoing(Request $request, CampusTournament $tournament): Response
-    {
+    public function showOngoing(
+        Request $request,
+        CampusTournament $tournament,
+        CampusTournamentAuthorization $authorization,
+    ): Response {
         Gate::authorize('viewOperations', $tournament);
 
         abort_unless(
@@ -459,7 +441,7 @@ class CampusTournamentController extends Controller
         $user = $request->user();
         $viewerRole = $user->isCoreAdmin()
             ? 'core'
-            : (RegionAdmin::query()->where('user_id', $user->id)->exists()
+            : ($authorization->isRegionalAdmin($user)
                 ? 'regional_admin'
                 : 'student_leader');
 

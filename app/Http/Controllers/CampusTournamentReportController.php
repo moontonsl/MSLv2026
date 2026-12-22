@@ -10,11 +10,11 @@ use App\Http\Requests\CorrectTournamentResultsRequest;
 use App\Http\Requests\SubmitTournamentResultsRequest;
 use App\Models\AdminUser;
 use App\Models\CampusTournament;
-use App\Models\RegionAdmin;
 use App\Models\TournamentParticipant;
 use App\Models\TournamentPlacement;
 use App\Models\TournamentResultEntry;
 use App\Models\TournamentTeam;
+use App\Support\CampusTournamentAuthorization;
 use App\Support\TournamentResultsWorkbook;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -82,7 +82,7 @@ class CampusTournamentReportController extends Controller
         $isAdmin = $user instanceof AdminUser;
         $viewerRole = $isAdmin || ($user && method_exists($user, 'isCoreAdmin') && $user->isCoreAdmin())
             ? 'core'
-            : (RegionAdmin::query()->where('user_id', $user->id)->exists()
+            : (app(CampusTournamentAuthorization::class)->isRegionalAdmin($user)
                 ? 'regional_admin'
                 : 'student_leader');
 
