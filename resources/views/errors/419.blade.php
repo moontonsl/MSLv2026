@@ -42,19 +42,35 @@
 
             .error-visual {
                 display: grid;
-                width: min(100%, 25rem);
-                min-height: clamp(9rem, 26vw, 13rem);
+                width: min(100%, 36rem);
+                min-height: clamp(8rem, 24vw, 13rem);
                 place-items: center;
             }
 
             .error-code {
+                position: relative;
+                display: inline-block;
+                padding-bottom: 0.66em;
                 color: #e4b600;
-                font-size: clamp(8.5rem, 28vw, 14.5rem);
+                font-size: clamp(5.5rem, 22vw, 11.5rem);
                 font-weight: 900;
-                letter-spacing: -0.09em;
+                letter-spacing: -0.06em;
                 line-height: 0.8;
-                transform: translateX(-0.04em);
                 user-select: none;
+            }
+
+            .error-digits {
+                display: block;
+                transform: translateX(-0.03em);
+            }
+
+            .error-icon {
+                position: absolute;
+                top: 0.4em;
+                left: 50%;
+                width: 1.5em;
+                height: auto;
+                transform: translateX(-50%);
             }
 
             h1 {
@@ -126,7 +142,10 @@
         <main class="error-page">
             <section class="error-card" aria-labelledby="page-expired-title">
                 <div class="error-visual" aria-hidden="true">
-                    <div class="error-code">419</div>
+                    <div class="error-code">
+                        <span class="error-digits">419</span>
+                        <img class="error-icon" src="{{ asset('error-crying-emoji.png') }}" alt="" width="401" height="261">
+                    </div>
                 </div>
 
                 <h1 id="page-expired-title">Page Expired</h1>

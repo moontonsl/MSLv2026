@@ -27,7 +27,7 @@ export default function UnavailablePage({ pageTitle, description, notFound = fal
                         <>
                             <div className={`${styles.errorCode} font-heading font-extrabold text-brand-600`} aria-hidden="true">
                                 <span>4</span>
-                                <img src="/crying-diggie.png" alt="" width="359" height="234" className={styles.errorIcon} />
+                                <img src="/error-crying-emoji.png" alt="" width="401" height="261" className={styles.errorIcon} />
                                 <span>4</span>
                             </div>
                             <h1 id="unavailable-title" className="mt-6 text-subsection font-bold sm:mt-8 sm:text-section">
