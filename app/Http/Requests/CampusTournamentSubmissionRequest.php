@@ -47,10 +47,9 @@ abstract class CampusTournamentSubmissionRequest extends FormRequest
         // 3. Auto-resolve campus_id from user's active student leader affiliation if not provided
         $campusId = $this->input('campus_id') ?? ($normalized['campus_id'] ?? null);
         if (! $campusId && $this->user()) {
-            $resolvedCampusId = $this->user()->campusAffiliations()
-                ->where('role', 'student_leader')
-                ->where('status', 'active')
-                ->value('campus_id');
+            $resolvedCampusId = app(\App\Support\CampusTournamentAuthorization::class)
+                ->studentLeaderCampusIds($this->user())
+                ->first();
             if ($resolvedCampusId) {
                 $campusId = $resolvedCampusId;
                 $normalized['campus_id'] = $campusId;
