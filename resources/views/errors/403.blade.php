@@ -42,19 +42,27 @@
 
             .error-visual {
                 display: grid;
-                width: min(100%, 25rem);
-                min-height: clamp(9rem, 26vw, 13rem);
+                width: min(100%, 36rem);
+                min-height: clamp(8rem, 24vw, 13rem);
                 place-items: center;
             }
 
             .error-code {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: clamp(0.25rem, 1vw, 0.75rem);
                 color: #e4b600;
-                font-size: clamp(8.5rem, 28vw, 14.5rem);
+                font-size: clamp(5rem, 19vw, 11.5rem);
                 font-weight: 900;
-                letter-spacing: -0.09em;
                 line-height: 0.8;
-                transform: translateX(-0.04em);
                 user-select: none;
+            }
+
+            .error-icon {
+                flex-shrink: 0;
+                width: 1.55em;
+                height: auto;
             }
 
             h1 {
@@ -126,7 +134,11 @@
         <main class="error-page">
             <section class="error-card" aria-labelledby="access-forbidden-title">
                 <div class="error-visual" aria-hidden="true">
-                    <div class="error-code">403</div>
+                    <div class="error-code">
+                        <span>4</span>
+                        <img class="error-icon" src="{{ asset('error-crying-emoji.png') }}" alt="" width="401" height="261">
+                        <span>3</span>
+                    </div>
                 </div>
 
                 <h1 id="access-forbidden-title">Access Forbidden</h1>
