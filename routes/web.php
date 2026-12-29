@@ -606,9 +606,17 @@ Route::middleware(['auth:admin', 'admin', 'admin.audit'])->group(function () {
     // Trello-style Team Workspace & Kanban Boards
     Route::middleware('admin.permission:access_workspace|manage_workspaces|monitor_workspaces')->group(function () {
         Route::get('/admin/workspaces', [WorkspaceController::class, 'index'])->name('admin.workspaces.index');
+        Route::get('/admin/workspaces/search-users', [WorkspaceController::class, 'searchUsers'])->name('admin.workspaces.search-users');
+        Route::post('/admin/workspaces/quick-create-user', [WorkspaceController::class, 'quickCreateUser'])->name('admin.workspaces.quick-create-user');
         Route::post('/admin/workspaces', [WorkspaceController::class, 'store'])->name('admin.workspaces.store');
         Route::put('/admin/workspaces/{workspace}', [WorkspaceController::class, 'update'])->name('admin.workspaces.update');
         Route::delete('/admin/workspaces/{workspace}', [WorkspaceController::class, 'destroy'])->name('admin.workspaces.destroy');
+
+        Route::post('/admin/workspaces/{workspace}/team-leader', [WorkspaceController::class, 'assignTeamLeader'])->name('admin.workspaces.team-leader.assign');
+        Route::delete('/admin/workspaces/{workspace}/team-leader', [WorkspaceController::class, 'removeTeamLeader'])->name('admin.workspaces.team-leader.remove');
+
+        Route::post('/admin/workspaces/{workspace}/titles', [WorkspaceController::class, 'storeTitle'])->name('admin.workspaces.titles.store');
+        Route::delete('/admin/workspaces/{workspace}/titles/{title}', [WorkspaceController::class, 'destroyTitle'])->name('admin.workspaces.titles.destroy');
 
         Route::post('/admin/workspaces/{workspace}/members', [WorkspaceController::class, 'addMember'])->name('admin.workspaces.members.add');
         Route::patch('/admin/workspaces/{workspace}/members/{member}', [WorkspaceController::class, 'updateMember'])->name('admin.workspaces.members.update');

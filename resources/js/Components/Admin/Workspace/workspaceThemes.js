@@ -49,13 +49,59 @@ export const BOARD_COVER_THEMES = {
     },
 };
 
+export const TITLE_COLOR_STYLES = {
+    amber: 'border-amber-400/40 bg-amber-500/15 text-amber-300',
+    emerald: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300',
+    sky: 'border-sky-400/40 bg-sky-500/15 text-sky-300',
+    violet: 'border-violet-400/40 bg-violet-500/15 text-violet-300',
+    pink: 'border-pink-400/40 bg-pink-500/15 text-pink-300',
+    rose: 'border-rose-400/40 bg-rose-500/15 text-rose-300',
+    cyan: 'border-cyan-400/40 bg-cyan-500/15 text-cyan-300',
+    orange: 'border-orange-400/40 bg-orange-500/15 text-orange-300',
+    zinc: 'border-zinc-500/40 bg-zinc-500/15 text-zinc-300',
+};
+
+export const TITLE_COLOR_DOTS = {
+    amber: 'bg-amber-400',
+    emerald: 'bg-emerald-400',
+    sky: 'bg-sky-400',
+    violet: 'bg-violet-400',
+    pink: 'bg-pink-400',
+    rose: 'bg-rose-400',
+    cyan: 'bg-cyan-400',
+    orange: 'bg-orange-400',
+    zinc: 'bg-zinc-400',
+};
+
 export const TEAM_ROLE_STYLES = {
+    'Super Admin': 'border-amber-400/40 bg-amber-500/15 text-amber-300',
     Admin: 'border-amber-400/40 bg-amber-500/15 text-amber-300',
-    'Team Lead': 'border-purple-400/40 bg-purple-500/15 text-purple-300',
+    'Team Leader': 'border-amber-400/50 bg-amber-500/20 text-amber-200',
+    'Team Lead': 'border-amber-400/50 bg-amber-500/20 text-amber-200',
     'Backend Dev': 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300',
     'Frontend Dev': 'border-sky-400/40 bg-sky-500/15 text-sky-300',
     'UI/UX Designer': 'border-pink-400/40 bg-pink-500/15 text-pink-300',
 };
+
+export function getTitleBadgeClass(roleName = '', customTitles = []) {
+    if (!roleName) return TITLE_COLOR_STYLES.zinc;
+    const matched = (customTitles || []).find(
+        (t) => String(t.name).toLowerCase() === String(roleName).toLowerCase(),
+    );
+    if (matched && TITLE_COLOR_STYLES[matched.color]) {
+        return TITLE_COLOR_STYLES[matched.color];
+    }
+    if (TEAM_ROLE_STYLES[roleName]) {
+        return TEAM_ROLE_STYLES[roleName];
+    }
+    // Deterministic fallback palette for arbitrary custom titles
+    const palette = ['sky', 'emerald', 'violet', 'pink', 'cyan', 'orange', 'amber', 'rose'];
+    let hash = 0;
+    for (let i = 0; i < roleName.length; i += 1) {
+        hash = (hash * 31 + roleName.charCodeAt(i)) % palette.length;
+    }
+    return TITLE_COLOR_STYLES[palette[Math.abs(hash) % palette.length]];
+}
 
 export const ACCESS_ROLE_STYLES = {
     owner: 'border-amber-400/40 bg-amber-500/15 text-amber-300',
@@ -108,7 +154,11 @@ export function formatActivityMessage(activity) {
     const meta = activity.meta || {};
     switch (activity.action) {
         case 'created_workspace':
-            return `created workspace "${meta.name || ''}"`;
+            return `created department "${meta.name || ''}"`;
+        case 'assigned_team_leader':
+            return `assigned ${meta.member_name || 'a user'} as Team Leader`;
+        case 'removed_team_leader':
+            return `removed ${meta.member_name || 'the Team Leader'} as Team Leader`;
         case 'added_workspace_member':
             return `added ${meta.member_name || 'a member'} as ${meta.team_role || 'Member'} (${meta.access_role || 'member'})`;
         case 'created_board':

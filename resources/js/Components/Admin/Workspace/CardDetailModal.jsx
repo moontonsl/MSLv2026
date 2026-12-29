@@ -1,10 +1,10 @@
 import BaseModal from '@/Components/Admin/BaseModal';
 import {
     getInitials,
+    getTitleBadgeClass,
     LABEL_COLOR_CLASSES,
     LABEL_PRESETS,
     PRIORITY_STYLES,
-    TEAM_ROLE_STYLES,
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import axios from 'axios';
 import {
@@ -27,6 +27,7 @@ export default function CardDetailModal({
     workspaceId,
     boardId,
     members = [],
+    workspaceTitles = [],
     canEdit = false,
     currentAdminId = null,
     onClose,
@@ -234,7 +235,7 @@ export default function CardDetailModal({
                             disabled={!canEdit}
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
-                            placeholder="Add technical specs, acceptance criteria, Figma links, or notes..."
+                            placeholder="Add details, acceptance criteria, reference links, or notes..."
                             className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#FBBF24] disabled:opacity-75"
                         />
                     </div>
@@ -517,7 +518,7 @@ export default function CardDetailModal({
                                                         {m.name}
                                                     </p>
                                                     <span
-                                                        className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${TEAM_ROLE_STYLES[m.team_role] ?? ''}`}
+                                                        className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${getTitleBadgeClass(m.team_role, workspaceTitles)}`}
                                                     >
                                                         {m.team_role}
                                                     </span>

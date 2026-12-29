@@ -15,10 +15,12 @@ class AdminUser extends Authenticatable
     protected $table = 'admin_users';
 
     protected $fillable = [
+        'portal_user_id',
         'name',
         'email',
         'password',
         'role',
+        'account_source',
         'permissions',
     ];
 

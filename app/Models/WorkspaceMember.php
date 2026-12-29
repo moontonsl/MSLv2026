@@ -11,7 +11,12 @@ class WorkspaceMember extends Model
         'workspace_id',
         'admin_user_id',
         'access_role',
+        'is_team_leader',
         'team_role',
+    ];
+
+    protected $casts = [
+        'is_team_leader' => 'boolean',
     ];
 
     public function workspace(): BelongsTo

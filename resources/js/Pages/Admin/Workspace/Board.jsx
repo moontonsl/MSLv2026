@@ -6,9 +6,9 @@ import {
     BOARD_COVER_THEMES,
     formatActivityMessage,
     getInitials,
+    getTitleBadgeClass,
     LABEL_COLOR_CLASSES,
     PRIORITY_STYLES,
-    TEAM_ROLE_STYLES,
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, Link, router, useForm } from '@inertiajs/react';
@@ -69,6 +69,7 @@ export default function WorkspaceBoard({
 
     const canEdit = Boolean(board.can_edit);
     const canManage = Boolean(board.can_manage);
+    const canManageMembers = Boolean(board.can_manage_members);
     const theme =
         BOARD_COVER_THEMES[board.cover_theme] ??
         BOARD_COVER_THEMES['gold-obsidian'];
@@ -91,7 +92,7 @@ export default function WorkspaceBoard({
     const memberForm = useForm({
         admin_user_id: '',
         access_role: 'member',
-        team_role: 'Backend Dev',
+        team_role: teamRoles[0] || 'Member',
     });
 
     const apiBase = `/admin/workspaces/${workspace.id}/boards/${board.id}`;
@@ -410,7 +411,7 @@ export default function WorkspaceBoard({
                             onChange={(e) => setRoleFilter(e.target.value)}
                             className="rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#FBBF24]"
                         >
-                            <option value="all">All Team Roles</option>
+                            <option value="all">All Member Titles</option>
                             {teamRoles.map((r) => (
                                 <option key={r} value={r}>
                                     {r}
@@ -772,6 +773,7 @@ export default function WorkspaceBoard({
                 workspaceId={workspace.id}
                 boardId={board.id}
                 members={members}
+                workspaceTitles={workspace?.titles || []}
                 canEdit={canEdit}
                 currentAdminId={currentAdminId}
                 onClose={() => setActiveCard(null)}
@@ -787,7 +789,7 @@ export default function WorkspaceBoard({
                 maxWidth="max-w-2xl"
             >
                 <div className="space-y-4">
-                    {canManage ? (
+                    {canManageMembers ? (
                         <form
                             onSubmit={handleAddBoardMember}
                             className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4"
@@ -825,7 +827,7 @@ export default function WorkspaceBoard({
                                     }
                                     className="rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs text-white"
                                 >
-                                    {teamRoles.map((r) => (
+                                    {(teamRoles.length > 0 ? teamRoles : ['Member']).map((r) => (
                                         <option key={r} value={r}>
                                             {r}
                                         </option>
@@ -881,7 +883,7 @@ export default function WorkspaceBoard({
                                 </div>
                                 <div className="flex items-center gap-2">
                                     <span
-                                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${TEAM_ROLE_STYLES[m.team_role] ?? ''}`}
+                                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getTitleBadgeClass(m.team_role, workspace?.titles)}`}
                                     >
                                         {m.team_role}
                                     </span>
@@ -890,7 +892,7 @@ export default function WorkspaceBoard({
                                     >
                                         {m.access_role}
                                     </span>
-                                    {canManage && m.board_member_id ? (
+                                    {canManageMembers && m.board_member_id ? (
                                         <button
                                             type="button"
                                             onClick={() =>

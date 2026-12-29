@@ -23,7 +23,10 @@ class WorkspaceBoardController extends Controller
 
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        $workspace->load('members.adminUser:id,name,email,role');
+        $workspace->load([
+            'members.adminUser:id,name,email,role,account_source',
+            'titles:id,workspace_id,name,color',
+        ]);
         $board->load([
             'members.adminUser:id,name,email,role',
             'lists.cards.checklists',
@@ -44,7 +47,8 @@ class WorkspaceBoardController extends Controller
                     'name' => $wm->adminUser->name,
                     'email' => $wm->adminUser->email,
                     'access_role' => $wm->access_role,
-                    'team_role' => $wm->team_role,
+                    'is_team_leader' => (bool) $wm->is_team_leader,
+                    'team_role' => $wm->is_team_leader ? Workspace::TEAM_LEADER_TITLE : $wm->team_role,
                     'source' => 'workspace',
                 ];
             }
@@ -123,12 +127,25 @@ class WorkspaceBoardController extends Controller
             ])
             ->values();
 
+        $workspaceTitleNames = $workspace->titles->pluck('name')->values()->all();
+        $memberRoles = collect($memberMap)->pluck('team_role')->filter()->unique()->values()->all();
+        $dynamicRoles = collect($workspaceTitleNames)
+            ->merge($memberRoles)
+            ->unique()
+            ->values()
+            ->all();
+
         return Inertia::render('Admin/Workspace/Board', [
             'workspace' => [
                 'id' => $workspace->id,
                 'name' => $workspace->name,
                 'slug' => $workspace->slug,
                 'accent_color' => $workspace->accent_color,
+                'titles' => $workspace->titles->map(fn ($t) => [
+                    'id' => $t->id,
+                    'name' => $t->name,
+                    'color' => $t->color,
+                ])->values(),
             ],
             'board' => [
                 'id' => $board->id,
@@ -141,14 +158,15 @@ class WorkspaceBoardController extends Controller
                 'access_role' => $board->effectiveAccessRole($admin),
                 'can_edit' => $board->canEdit($admin),
                 'can_manage' => $board->canManage($admin),
+                'can_manage_members' => $admin->isSuperAdmin(),
                 'is_monitoring_only' => !$board->canEdit($admin) && ($admin->hasPermission('monitor_workspaces')),
             ],
             'members' => array_values($memberMap),
             'lists' => $lists,
             'activities' => $activities,
             'staffUsers' => $staffUsers,
-            'teamRoles' => Workspace::TEAM_ROLES,
-            'accessRoles' => Workspace::ACCESS_ROLES,
+            'teamRoles' => $dynamicRoles,
+            'accessRoles' => Workspace::MEMBER_ACCESS_ROLES,
             'coverThemes' => WorkspaceBoard::COVER_THEMES,
             'priorities' => WorkspaceCard::PRIORITIES,
             'currentAdminId' => $admin->id,
@@ -174,7 +192,7 @@ class WorkspaceBoardController extends Controller
             'title' => trim($validated['title']),
             'description' => isset($validated['description']) ? trim($validated['description']) : null,
             'visibility' => $validated['visibility'],
-            'cover_theme' => $validated['cover_theme'] ?: 'gold-obsidian',
+            'cover_theme' => ($validated['cover_theme'] ?? null) ?: 'gold-obsidian',
             'created_by' => $admin->id,
         ]);
 
@@ -183,7 +201,7 @@ class WorkspaceBoardController extends Controller
             'board_id' => $board->id,
             'admin_user_id' => $admin->id,
             'access_role' => 'owner',
-            'team_role' => $wsMember?->team_role ?? ($admin->isSuperAdmin() ? 'Admin' : 'Team Lead'),
+            'team_role' => $wsMember?->team_role ?? ($admin->isSuperAdmin() ? 'Super Admin' : Workspace::TEAM_LEADER_TITLE),
         ]);
 
         if ($validated['seed_default_lists'] ?? true) {
@@ -263,12 +281,12 @@ class WorkspaceBoardController extends Controller
         abort_unless($board->workspace_id === $workspace->id, 404);
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($board->canManage($admin), 403);
+        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can manage board members.');
 
         $validated = $request->validate([
             'admin_user_id' => ['required', 'integer', 'exists:admin_users,id'],
             'access_role' => ['required', 'string', 'in:' . implode(',', Workspace::ACCESS_ROLES)],
-            'team_role' => ['required', 'string', 'in:' . implode(',', Workspace::TEAM_ROLES)],
+            'team_role' => ['required', 'string', 'max:80'],
         ]);
 
         WorkspaceBoardMember::updateOrCreate(
@@ -303,11 +321,11 @@ class WorkspaceBoardController extends Controller
         abort_unless($board->workspace_id === $workspace->id && $member->board_id === $board->id, 404);
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($board->canManage($admin), 403);
+        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can update board members.');
 
         $validated = $request->validate([
             'access_role' => ['required', 'string', 'in:' . implode(',', Workspace::ACCESS_ROLES)],
-            'team_role' => ['required', 'string', 'in:' . implode(',', Workspace::TEAM_ROLES)],
+            'team_role' => ['required', 'string', 'max:80'],
         ]);
 
         $member->update($validated);
@@ -320,7 +338,7 @@ class WorkspaceBoardController extends Controller
         abort_unless($board->workspace_id === $workspace->id && $member->board_id === $board->id, 404);
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($board->canManage($admin), 403);
+        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can remove board members.');
 
         $member->delete();
 

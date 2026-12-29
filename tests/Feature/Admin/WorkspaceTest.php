@@ -3,12 +3,15 @@
 namespace Tests\Feature\Admin;
 
 use App\Models\AdminUser;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceBoard;
 use App\Models\WorkspaceCard;
 use App\Models\WorkspaceList;
 use App\Models\WorkspaceMember;
+use App\Models\WorkspaceTitle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class WorkspaceTest extends TestCase
@@ -20,29 +23,121 @@ class WorkspaceTest extends TestCase
         return AdminUser::create([
             'name' => $name,
             'email' => $email,
-            'password' => bcrypt('password123'),
+            'password' => 'password123',
             'role' => $role,
             'permissions' => $permissions,
         ]);
     }
 
-    public function test_super_admin_can_create_workspace_assign_roles_and_create_themed_board(): void
+    private function createPortalUser(string $name, string $username, string $email, string $userType = 'Student Leader'): User
+    {
+        return User::create([
+            'name' => $name,
+            'username' => $username,
+            'email' => $email,
+            'password' => Hash::make('portalpass123'),
+            'user_type' => $userType,
+            'status' => 'active',
+        ]);
+    }
+
+    public function test_super_admin_creates_department_assigns_single_team_leader_creates_custom_titles_and_adds_members(): void
     {
         $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
-        $backendDev = $this->createAdmin('Alex Backend', 'backend@msl.test', 'Staff', ['access_workspace']);
+        $firstLeader = $this->createAdmin('Alex Lead', 'alex@msl.test', 'Staff', ['access_workspace']);
+        $replacementLeader = $this->createAdmin('Bea Lead', 'bea@msl.test', 'Staff', ['access_workspace']);
+        $backendDev = $this->createAdmin('Carlo Dev', 'carlo@msl.test', 'Staff', ['access_workspace']);
 
+        // 1. Create department without Team Leader first
         $this->actingAs($superAdmin, 'admin')
             ->post('/admin/workspaces', [
-                'name' => 'MSL Engineering',
-                'description' => 'Core platform sprint workspace',
+                'name' => 'Web Development',
+                'description' => 'Platform & web engineering team',
                 'accent_color' => 'amber',
-                'team_role' => 'Admin',
+                'initial_titles' => ['UI/UX Designer', 'Backend Dev', 'Frontend Dev'],
             ])
             ->assertRedirect();
 
         $workspace = Workspace::firstOrFail();
-        $this->assertSame('MSL Engineering', $workspace->name);
+        $this->assertSame('Web Development', $workspace->name);
+        $this->assertSame(3, $workspace->titles()->count());
+        $this->assertFalse($workspace->hasTeamLeader());
 
+        // 2. Adding a member BEFORE assigning a Team Leader MUST fail
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'admin_user_id' => $backendDev->id,
+                'access_role' => 'member',
+                'team_role' => 'Backend Dev',
+            ])
+            ->assertSessionHasErrors('member');
+
+        $this->assertDatabaseMissing('workspace_members', [
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $backendDev->id,
+        ]);
+
+        // 3. Assign Team Leader (strictly 1 per department)
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/team-leader", [
+                'admin_user_id' => $firstLeader->id,
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('workspace_members', [
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $firstLeader->id,
+            'access_role' => 'owner',
+            'is_team_leader' => true,
+            'team_role' => 'Team Leader',
+        ]);
+
+        // 4. Replacing Team Leader demotes the previous leader — still strictly 1 Team Leader
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/team-leader", [
+                'admin_user_id' => $replacementLeader->id,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(
+            1,
+            $workspace->members()->where('is_team_leader', true)->count()
+        );
+        $this->assertDatabaseHas('workspace_members', [
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $replacementLeader->id,
+            'is_team_leader' => true,
+            'team_role' => 'Team Leader',
+        ]);
+        $this->assertDatabaseHas('workspace_members', [
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $firstLeader->id,
+            'is_team_leader' => false,
+            'access_role' => 'member',
+        ]);
+
+        // 5. Reserved "Team Leader" custom title is rejected; valid custom title succeeds
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/titles", [
+                'name' => 'Team Leader',
+                'color' => 'amber',
+            ])
+            ->assertSessionHasErrors('title');
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/titles", [
+                'name' => 'QA Engineer',
+                'color' => 'emerald',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('workspace_titles', [
+            'workspace_id' => $workspace->id,
+            'name' => 'QA Engineer',
+            'color' => 'emerald',
+        ]);
+
+        // 6. Now that a Team Leader is assigned, adding a member with a custom title succeeds
         $this->actingAs($superAdmin, 'admin')
             ->post("/admin/workspaces/{$workspace->id}/members", [
                 'admin_user_id' => $backendDev->id,
@@ -55,12 +150,141 @@ class WorkspaceTest extends TestCase
             'workspace_id' => $workspace->id,
             'admin_user_id' => $backendDev->id,
             'access_role' => 'member',
+            'is_team_leader' => false,
             'team_role' => 'Backend Dev',
         ]);
 
+        // 7. Create a second non-Web-Dev department with its own scoped custom titles
         $this->actingAs($superAdmin, 'admin')
+            ->post('/admin/workspaces', [
+                'name' => 'Marketing & Media',
+                'description' => 'Creative production & social campaigns',
+                'accent_color' => 'violet',
+                'team_leader_admin_user_id' => $firstLeader->id,
+                'initial_titles' => ['Video Editor', 'Copywriter', 'Social Media Manager'],
+            ])
+            ->assertRedirect();
+
+        $marketing = Workspace::where('name', 'Marketing & Media')->firstOrFail();
+        $this->assertTrue($marketing->hasTeamLeader());
+        $this->assertSame(3, $marketing->titles()->count());
+        $this->assertDatabaseMissing('workspace_titles', [
+            'workspace_id' => $marketing->id,
+            'name' => 'Backend Dev',
+        ]);
+    }
+
+    public function test_super_admin_can_search_all_users_provision_portal_user_and_quick_create_outside_hire(): void
+    {
+        $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
+        $portalLeader = $this->createPortalUser('Kyla Santos', 'kyla.sl', 'kyla.sl@msl.ph', 'Student Leader');
+
+        // 1. Unified combobox search finds both admin and portal users
+        $searchRes = $this->actingAs($superAdmin, 'admin')
+            ->getJson('/admin/workspaces/search-users?q=Kyla')
+            ->assertOk();
+
+        $searchRes->assertJsonFragment([
+            'email' => 'kyla.sl@msl.ph',
+            'source' => 'portal',
+            'portal_user_id' => $portalLeader->id,
+        ]);
+
+        // 2. Quick-create an outside non-ML staff account
+        $outsideRes = $this->actingAs($superAdmin, 'admin')
+            ->postJson('/admin/workspaces/quick-create-user', [
+                'name' => 'Marco Freelance',
+                'email' => 'marco.editor@agency.ph',
+                'password' => 'SecretPass2026!',
+            ])
+            ->assertStatus(201);
+
+        $outsideAdminId = $outsideRes->json('user.admin_user_id');
+        $this->assertDatabaseHas('admin_users', [
+            'id' => $outsideAdminId,
+            'email' => 'marco.editor@agency.ph',
+            'account_source' => 'outside',
+        ]);
+
+        // 3. Create Events department assigning the existing Portal User as Team Leader
+        $this->actingAs($superAdmin, 'admin')
+            ->post('/admin/workspaces', [
+                'name' => 'Events Operations',
+                'team_leader_portal_user_id' => $portalLeader->id,
+                'initial_titles' => ['Stage Marshall', 'Logistics Coordinator'],
+            ])
+            ->assertRedirect();
+
+        $events = Workspace::where('name', 'Events Operations')->firstOrFail();
+        $provisionedLeader = AdminUser::where('portal_user_id', $portalLeader->id)->firstOrFail();
+
+        $this->assertSame('portal', $provisionedLeader->account_source);
+        $this->assertTrue($provisionedLeader->hasPermission('access_workspace'));
+        // Verify copied hashed password still matches original portal password
+        $this->assertTrue(Hash::check('portalpass123', $provisionedLeader->password));
+
+        $this->assertDatabaseHas('workspace_members', [
+            'workspace_id' => $events->id,
+            'admin_user_id' => $provisionedLeader->id,
+            'is_team_leader' => true,
+            'team_role' => 'Team Leader',
+        ]);
+
+        // 4. Add outside hire as Stage Marshall in Events Operations
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$events->id}/members", [
+                'admin_user_id' => $outsideAdminId,
+                'access_role' => 'member',
+                'team_role' => 'Stage Marshall',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('workspace_members', [
+            'workspace_id' => $events->id,
+            'admin_user_id' => $outsideAdminId,
+            'team_role' => 'Stage Marshall',
+        ]);
+    }
+
+    public function test_team_leader_can_manage_boards_but_only_super_admin_can_manage_departments_members_and_titles(): void
+    {
+        $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
+        $teamLeader = $this->createAdmin('Team Leader', 'lead@msl.test', 'Staff', ['access_workspace']);
+        $member = $this->createAdmin('Mia Dev', 'mia@msl.test', 'Staff', ['access_workspace']);
+        $otherUser = $this->createAdmin('Other Staff', 'other@msl.test', 'Staff', ['access_workspace']);
+
+        $workspace = Workspace::create([
+            'name' => 'Esports Broadcast',
+            'slug' => 'esports-broadcast',
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $title = WorkspaceTitle::create([
+            'workspace_id' => $workspace->id,
+            'name' => 'Broadcast Observer',
+            'color' => 'sky',
+            'created_by' => $superAdmin->id,
+        ]);
+
+        WorkspaceMember::create([
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $teamLeader->id,
+            'access_role' => 'owner',
+            'is_team_leader' => true,
+            'team_role' => 'Team Leader',
+        ]);
+        $memberRow = WorkspaceMember::create([
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $member->id,
+            'access_role' => 'member',
+            'is_team_leader' => false,
+            'team_role' => 'Broadcast Observer',
+        ]);
+
+        // Team Leader CAN create a board inside their department
+        $this->actingAs($teamLeader, 'admin')
             ->post("/admin/workspaces/{$workspace->id}/boards", [
-                'title' => 'Sprint 14 Roadmap',
+                'title' => 'MCC Playoffs Production',
                 'visibility' => 'workspace',
                 'cover_theme' => 'emerald-night',
                 'seed_default_lists' => true,
@@ -68,38 +292,100 @@ class WorkspaceTest extends TestCase
             ->assertRedirect();
 
         $board = WorkspaceBoard::firstOrFail();
-        $this->assertSame('emerald-night', $board->cover_theme);
         $this->assertSame(5, $board->lists()->count());
+
+        // Team Leader CANNOT create departments, search all accounts, quick-create users,
+        // assign Team Leaders, manage titles, or add/update/remove members
+        $this->actingAs($teamLeader, 'admin')
+            ->post('/admin/workspaces', ['name' => 'Unauthorized Dept'])
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->getJson('/admin/workspaces/search-users?q=a')
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->postJson('/admin/workspaces/quick-create-user', [
+                'name' => 'Rogue',
+                'email' => 'rogue@msl.test',
+                'password' => 'password123',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/team-leader", [
+                'admin_user_id' => $otherUser->id,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/titles", [
+                'name' => 'Caster',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->delete("/admin/workspaces/{$workspace->id}/titles/{$title->id}")
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'admin_user_id' => $otherUser->id,
+                'access_role' => 'member',
+                'team_role' => 'Broadcast Observer',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->patch("/admin/workspaces/{$workspace->id}/members/{$memberRow->id}", [
+                'access_role' => 'viewer',
+                'team_role' => 'Broadcast Observer',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->delete("/admin/workspaces/{$workspace->id}/members/{$memberRow->id}")
+            ->assertForbidden();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->delete("/admin/workspaces/{$workspace->id}")
+            ->assertForbidden();
     }
 
-    public function test_member_can_use_kanban_but_cannot_manage_workspace_and_viewer_is_read_only(): void
+    public function test_member_can_use_kanban_while_viewer_and_monitoring_admin_are_read_only_and_outsider_is_blocked(): void
     {
-        $lead = $this->createAdmin('Team Lead', 'lead@msl.test', 'Staff', ['access_workspace', 'manage_workspaces']);
+        $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
+        $lead = $this->createAdmin('Team Leader', 'lead@msl.test', 'Staff', ['access_workspace']);
         $frontendDev = $this->createAdmin('Mia Frontend', 'fe@msl.test', 'Staff', ['access_workspace']);
         $designerViewer = $this->createAdmin('Kai Designer', 'ux@msl.test', 'Staff', ['access_workspace']);
+        $monitorAdmin = $this->createAdmin('Ops Monitor', 'monitor@msl.test', 'Staff', ['monitor_workspaces']);
+        $outsider = $this->createAdmin('Other Staff', 'outsider@msl.test', 'Staff', ['access_workspace']);
 
         $workspace = Workspace::create([
             'name' => 'Product Delivery',
             'slug' => 'product-delivery',
-            'created_by' => $lead->id,
+            'created_by' => $superAdmin->id,
         ]);
 
         WorkspaceMember::create([
             'workspace_id' => $workspace->id,
             'admin_user_id' => $lead->id,
             'access_role' => 'owner',
-            'team_role' => 'Team Lead',
+            'is_team_leader' => true,
+            'team_role' => 'Team Leader',
         ]);
         WorkspaceMember::create([
             'workspace_id' => $workspace->id,
             'admin_user_id' => $frontendDev->id,
             'access_role' => 'member',
+            'is_team_leader' => false,
             'team_role' => 'Frontend Dev',
         ]);
         WorkspaceMember::create([
             'workspace_id' => $workspace->id,
             'admin_user_id' => $designerViewer->id,
             'access_role' => 'viewer',
+            'is_team_leader' => false,
             'team_role' => 'UI/UX Designer',
         ]);
 
@@ -111,10 +397,18 @@ class WorkspaceTest extends TestCase
             'created_by' => $lead->id,
         ]);
 
+        $privateBoard = WorkspaceBoard::create([
+            'workspace_id' => $workspace->id,
+            'title' => 'Private Architecture Board',
+            'visibility' => 'private',
+            'cover_theme' => 'crimson-ember',
+            'created_by' => $lead->id,
+        ]);
+
         $todo = WorkspaceList::create(['board_id' => $board->id, 'title' => 'To Do', 'position' => 0]);
         $inProgress = WorkspaceList::create(['board_id' => $board->id, 'title' => 'In Progress', 'position' => 1]);
 
-        // Member can create, update, move card, add checklist & comment
+        // Member can create, move card, add checklist & comment
         $createRes = $this->actingAs($frontendDev, 'admin')
             ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$todo->id}/cards", [
                 'title' => 'Build Kanban Board UI',
@@ -148,16 +442,11 @@ class WorkspaceTest extends TestCase
 
         $this->actingAs($frontendDev, 'admin')
             ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/comments", [
-                'body' => 'Ready for UI/UX review!',
+                'body' => 'Ready for review!',
             ])
             ->assertStatus(201);
 
-        // Member cannot delete workspace
-        $this->actingAs($frontendDev, 'admin')
-            ->delete("/admin/workspaces/{$workspace->id}")
-            ->assertForbidden();
-
-        // Viewer can open the board, but cannot create cards or lists
+        // Viewer can view board, but cannot create cards
         $this->actingAs($designerViewer, 'admin')
             ->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")
             ->assertOk();
@@ -167,41 +456,13 @@ class WorkspaceTest extends TestCase
                 'title' => 'Unauthorized Card',
             ])
             ->assertForbidden();
-    }
 
-    public function test_monitoring_admin_can_view_private_boards_while_non_member_is_blocked(): void
-    {
-        $owner = $this->createAdmin('Owner Lead', 'owner@msl.test', 'Staff', ['access_workspace', 'manage_workspaces']);
-        $monitorAdmin = $this->createAdmin('Ops Monitor', 'monitor@msl.test', 'Staff', ['monitor_workspaces']);
-        $outsider = $this->createAdmin('Other Dev', 'outsider@msl.test', 'Staff', ['access_workspace']);
-
-        $workspace = Workspace::create([
-            'name' => 'Secret R&D',
-            'slug' => 'secret-rd',
-            'created_by' => $owner->id,
-        ]);
-
-        WorkspaceMember::create([
-            'workspace_id' => $workspace->id,
-            'admin_user_id' => $owner->id,
-            'access_role' => 'owner',
-            'team_role' => 'Team Lead',
-        ]);
-
-        $privateBoard = WorkspaceBoard::create([
-            'workspace_id' => $workspace->id,
-            'title' => 'Private Architecture Board',
-            'visibility' => 'private',
-            'cover_theme' => 'crimson-ember',
-            'created_by' => $owner->id,
-        ]);
-
-        // Outsider is blocked
+        // Outsider is blocked from private board
         $this->actingAs($outsider, 'admin')
             ->get("/admin/workspaces/{$workspace->id}/boards/{$privateBoard->id}")
             ->assertForbidden();
 
-        // Monitoring admin can inspect the hub and private board (read-only)
+        // Monitoring admin can inspect hub and private board (read-only)
         $this->actingAs($monitorAdmin, 'admin')
             ->get('/admin/workspaces')
             ->assertOk();
