@@ -162,9 +162,9 @@ export function formatActivityMessage(activity) {
         case 'added_workspace_member':
             return `added ${meta.member_name || 'a member'} as ${meta.team_role || 'Member'} (${meta.access_role || 'member'})`;
         case 'created_board':
-            return `created board "${meta.title || ''}"`;
+            return `created project "${meta.title || ''}"`;
         case 'added_board_member':
-            return `added ${meta.member_name || 'a member'} to this board as ${meta.team_role || 'Member'}`;
+            return `added ${meta.member_name || 'a member'} to this project as ${meta.team_role || 'Member'}`;
         case 'created_list':
             return `added list "${meta.title || ''}"`;
         case 'deleted_list':

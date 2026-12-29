@@ -63,7 +63,14 @@ class WorkspaceTest extends TestCase
         $this->assertSame(3, $workspace->titles()->count());
         $this->assertFalse($workspace->hasTeamLeader());
 
-        // 2. Adding a member BEFORE assigning a Team Leader MUST fail
+        // 2. Adding a job description or member BEFORE assigning a Team Leader MUST fail
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/titles", [
+                'name' => 'DevOps Engineer',
+                'color' => 'sky',
+            ])
+            ->assertSessionHasErrors('title');
+
         $this->actingAs($superAdmin, 'admin')
             ->post("/admin/workspaces/{$workspace->id}/members", [
                 'admin_user_id' => $backendDev->id,

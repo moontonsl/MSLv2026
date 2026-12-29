@@ -10,8 +10,7 @@ import {
     LABEL_COLOR_CLASSES,
     PRIORITY_STYLES,
 } from '@/Components/Admin/Workspace/workspaceThemes';
-import AdminLayout from '@/Layouts/AdminLayout';
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import axios from 'axios';
 import {
     Activity,
@@ -289,33 +288,47 @@ export default function WorkspaceBoard({
     };
 
     return (
-        <AdminLayout
-            activeNavId="team-workspace"
-            title={board.title}
-            subtitle={`${workspace.name} · ${board.visibility === 'private' ? 'Private Board' : 'Workspace Board'}`}
-        >
+        <div className="flex min-h-screen flex-col bg-[#09090b] text-white">
             <Head title={`${board.title} — ${workspace.name}`} />
 
-            <div className="space-y-4">
-                {/* Board Header Bar */}
-                <div
-                    className={`rounded-2xl border border-white/10 p-4 ${theme.bannerClass}`}
-                >
+            {/* Standalone Project Top Bar (No Sidebar, No Footer) */}
+            <header
+                className={`sticky top-0 z-30 border-b border-white/10 ${theme.bannerClass} backdrop-blur-md`}
+            >
+                <div className="px-4 py-3 sm:px-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Link
+                        <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
+                            <a
                                 href="/admin/workspaces"
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-[#FBBF24]/50 hover:text-[#FBBF24]"
                             >
                                 <ArrowLeft className="h-3.5 w-3.5" />
                                 Workspaces
-                            </Link>
+                            </a>
+
+                            <div className="flex min-w-0 items-center gap-2">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FBBF24]/35 bg-[#FBBF24]/15 text-xs font-extrabold text-[#FBBF24]">
+                                    {getInitials(workspace.name)}
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                                        {workspace.name}
+                                    </p>
+                                    <h1 className="truncate text-sm font-bold text-white sm:text-base">
+                                        {board.title}
+                                    </h1>
+                                </div>
+                            </div>
 
                             <button
                                 type="button"
                                 onClick={handleToggleStar}
                                 className="rounded-xl border border-white/10 bg-black/35 p-2 text-zinc-300 transition hover:text-[#FBBF24]"
-                                title="Toggle Star"
+                                title={
+                                    board.is_starred
+                                        ? 'Unstar project'
+                                        : 'Star project'
+                                }
                             >
                                 <Star
                                     className={`h-4 w-4 ${board.is_starred ? 'fill-[#FBBF24] text-[#FBBF24]' : ''}`}
@@ -330,7 +343,7 @@ export default function WorkspaceBoard({
                                 )}
                                 {board.visibility === 'private'
                                     ? 'Private'
-                                    : 'Workspace'}
+                                    : 'Department'}
                             </span>
 
                             {!canEdit ? (
@@ -394,8 +407,8 @@ export default function WorkspaceBoard({
                     </div>
 
                     {/* Filter Toolbar */}
-                    <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-                        <div className="relative min-w-[200px] flex-1 max-w-xs">
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2.5">
+                        <div className="relative min-w-[200px] max-w-xs flex-1">
                             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
                             <input
                                 type="text"
@@ -411,7 +424,7 @@ export default function WorkspaceBoard({
                             onChange={(e) => setRoleFilter(e.target.value)}
                             className="rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#FBBF24]"
                         >
-                            <option value="all">All Member Titles</option>
+                            <option value="all">All Job Descriptions</option>
                             {teamRoles.map((r) => (
                                 <option key={r} value={r}>
                                     {r}
@@ -452,9 +465,10 @@ export default function WorkspaceBoard({
                         ) : null}
                     </div>
                 </div>
+            </header>
 
-                {/* Kanban Horizontal Canvas */}
-                <div className="flex items-start gap-4 overflow-x-auto pb-6">
+            {/* Full-Viewport Standalone Kanban Canvas */}
+            <main className="flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6">
                     {lists.map((list) => {
                         const visibleCards = list.cards.filter(matchesFilters);
                         const isDropTarget = dragOverListId === list.id;
@@ -763,8 +777,7 @@ export default function WorkspaceBoard({
                             )}
                         </div>
                     ) : null}
-                </div>
-            </div>
+            </main>
 
             {/* Card Detail Modal */}
             <CardDetailModal
@@ -781,11 +794,11 @@ export default function WorkspaceBoard({
                 onCardDeleted={handleCardDeleted}
             />
 
-            {/* Board Members Modal */}
+            {/* Project Members Modal */}
             <BaseModal
                 isOpen={membersOpen}
                 onClose={() => setMembersOpen(false)}
-                title={`Board Members — ${board.title}`}
+                title={`Project Members — ${board.title}`}
                 maxWidth="max-w-2xl"
             >
                 <div className="space-y-4">
@@ -796,7 +809,7 @@ export default function WorkspaceBoard({
                         >
                             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
                                 <UserPlus className="h-4 w-4" />
-                                Add / Override Board Member
+                                Add / Override Project Member
                             </div>
                             <div className="grid gap-2 sm:grid-cols-3">
                                 <select
@@ -902,7 +915,7 @@ export default function WorkspaceBoard({
                                                 )
                                             }
                                             className="rounded-lg border border-white/10 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
-                                            title="Remove board override"
+                                            title="Remove project override"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </button>
@@ -918,7 +931,7 @@ export default function WorkspaceBoard({
             <BaseModal
                 isOpen={activityOpen}
                 onClose={() => setActivityOpen(false)}
-                title="Board Activity Feed"
+                title="Project Activity Feed"
                 maxWidth="max-w-lg"
             >
                 <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
@@ -947,11 +960,11 @@ export default function WorkspaceBoard({
                 </div>
             </BaseModal>
 
-            {/* Board Settings Modal */}
+            {/* Project Settings Modal */}
             <BaseModal
                 isOpen={settingsOpen}
                 onClose={() => setSettingsOpen(false)}
-                title="Board Settings"
+                title="Project Settings"
                 maxWidth="max-w-lg"
                 footer={
                     <div className="flex items-center justify-between">
@@ -964,7 +977,7 @@ export default function WorkspaceBoard({
                             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
                         >
                             <Trash2 className="h-3.5 w-3.5" />
-                            Delete Board
+                            Delete Project
                         </button>
                         <div className="flex gap-2">
                             <button
@@ -989,7 +1002,7 @@ export default function WorkspaceBoard({
                 <form onSubmit={handleSaveBoardSettings} className="space-y-4">
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                            Board Title
+                            Project Name
                         </label>
                         <input
                             type="text"
@@ -1031,7 +1044,7 @@ export default function WorkspaceBoard({
                             }
                             className="w-full rounded-lg border border-white/15 bg-[#18181b] px-3 py-2 text-sm text-white"
                         >
-                            <option value="workspace">Workspace</option>
+                            <option value="workspace">Department</option>
                             <option value="private">Private</option>
                         </select>
                     </div>
@@ -1069,14 +1082,14 @@ export default function WorkspaceBoard({
                 </form>
             </BaseModal>
 
-            {/* Delete Board Confirmation */}
+            {/* Delete Project Confirmation */}
             <DeleteConfirmationModal
                 isOpen={deleteBoardOpen}
                 onClose={() => setDeleteBoardOpen(false)}
                 onConfirm={() => router.delete(apiBase)}
-                title="Delete Board"
+                title="Delete Project"
                 message={`Delete "${board.title}" and all of its lists and cards?`}
             />
-        </AdminLayout>
+        </div>
     );
 }

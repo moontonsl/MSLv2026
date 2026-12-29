@@ -11,11 +11,12 @@ import {
     WORKSPACE_ACCENTS,
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import AdminLayout from '@/Layouts/AdminLayout';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     Activity,
     AlertTriangle,
     Crown,
+    ExternalLink,
     Eye,
     FolderKanban,
     Globe2,
@@ -53,8 +54,6 @@ export default function WorkspaceIndex({
 
     // Create Department form + combobox state
     const [selectedCreateLeader, setSelectedCreateLeader] = useState(null);
-    const [draftTitleInput, setDraftTitleInput] = useState('');
-    const [initialTitles, setInitialTitles] = useState([]);
 
     const wsForm = useForm({
         name: '',
@@ -62,7 +61,6 @@ export default function WorkspaceIndex({
         accent_color: 'amber',
         team_leader_admin_user_id: null,
         team_leader_portal_user_id: null,
-        initial_titles: [],
     });
 
     const boardForm = useForm({
@@ -97,33 +95,7 @@ export default function WorkspaceIndex({
     const openCreateDepartmentModal = () => {
         wsForm.reset();
         setSelectedCreateLeader(null);
-        setDraftTitleInput('');
-        setInitialTitles([]);
         setCreateWsOpen(true);
-    };
-
-    const addDraftTitle = () => {
-        const cleaned = draftTitleInput.trim();
-        if (!cleaned) return;
-        const lower = cleaned.toLowerCase();
-        if (lower === 'team leader' || lower === 'team lead') {
-            setDraftTitleInput('');
-            return;
-        }
-        if (initialTitles.some((t) => t.toLowerCase() === lower)) {
-            setDraftTitleInput('');
-            return;
-        }
-        const next = [...initialTitles, cleaned];
-        setInitialTitles(next);
-        wsForm.setData('initial_titles', next);
-        setDraftTitleInput('');
-    };
-
-    const removeDraftTitle = (titleToRemove) => {
-        const next = initialTitles.filter((t) => t !== titleToRemove);
-        setInitialTitles(next);
-        wsForm.setData('initial_titles', next);
     };
 
     const handleCreateWorkspace = (e) => {
@@ -140,7 +112,6 @@ export default function WorkspaceIndex({
                     selectedCreateLeader?.admin_user_id
                         ? null
                         : selectedCreateLeader?.portal_user_id ?? null,
-                initial_titles: initialTitles,
             },
             {
                 preserveScroll: true,
@@ -148,8 +119,6 @@ export default function WorkspaceIndex({
                     setCreateWsOpen(false);
                     wsForm.reset();
                     setSelectedCreateLeader(null);
-                    setInitialTitles([]);
-                    setDraftTitleInput('');
                 },
             },
         );
@@ -336,7 +305,7 @@ export default function WorkspaceIndex({
         <AdminLayout
             activeNavId="team-workspace"
             title="Team Workspace"
-            subtitle="Department workspaces, Team Leaders, custom member titles, Kanban boards, and Admin monitoring."
+            subtitle="Department workspaces, Team Leaders, job descriptions, projects, and Admin monitoring."
         >
             <Head title="Team Workspace — Admin" />
 
@@ -388,8 +357,8 @@ export default function WorkspaceIndex({
                                 </h2>
                                 <p className="text-xs text-zinc-400">
                                     Live snapshot across all departments, team
-                                    leaders, custom member titles, and active
-                                    boards.
+                                    leaders, job descriptions, and active
+                                    projects.
                                 </p>
                             </div>
                             <div className="flex flex-wrap gap-1.5">
@@ -410,7 +379,7 @@ export default function WorkspaceIndex({
                                     )
                                 ) : (
                                     <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-zinc-400">
-                                        No assigned titles yet
+                                        No assigned job descriptions yet
                                     </span>
                                 )}
                             </div>
@@ -428,7 +397,7 @@ export default function WorkspaceIndex({
                             </div>
                             <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
                                 <div className="flex items-center justify-between text-xs text-zinc-400">
-                                    <span>Active Boards</span>
+                                    <span>Active Projects</span>
                                     <Kanban className="h-4 w-4 text-sky-400" />
                                 </div>
                                 <p className="mt-2 text-2xl font-bold text-white">
@@ -492,12 +461,12 @@ export default function WorkspaceIndex({
                     </div>
                 ) : null}
 
-                {/* Starred Boards */}
+                {/* Starred Projects */}
                 {starredBoards.length > 0 ? (
                     <div className="space-y-3">
                         <div className="flex items-center gap-2 text-sm font-bold text-white">
                             <Star className="h-4 w-4 fill-[#FBBF24] text-[#FBBF24]" />
-                            Starred Boards
+                            Starred Projects
                         </div>
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             {starredBoards.map((board) => {
@@ -505,9 +474,11 @@ export default function WorkspaceIndex({
                                     BOARD_COVER_THEMES[board.cover_theme] ??
                                     BOARD_COVER_THEMES['gold-obsidian'];
                                 return (
-                                    <Link
+                                    <a
                                         key={`star-${board.id}`}
                                         href={`/admin/workspaces/${board.workspace_id}/boards/${board.id}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
                                         className={`group relative flex h-32 flex-col justify-between rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:border-[#FBBF24]/60 ${theme.cardClass}`}
                                     >
                                         <div className="flex items-start justify-between gap-2">
@@ -515,8 +486,11 @@ export default function WorkspaceIndex({
                                                 <p className="truncate text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                                                     {board.workspace_name}
                                                 </p>
-                                                <h3 className="mt-0.5 truncate text-base font-bold text-white group-hover:text-[#FBBF24]">
-                                                    {board.title}
+                                                <h3 className="mt-0.5 flex items-center gap-1.5 truncate text-base font-bold text-white group-hover:text-[#FBBF24]">
+                                                    <span className="truncate">
+                                                        {board.title}
+                                                    </span>
+                                                    <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-80" />
                                                 </h3>
                                             </div>
                                             <button
@@ -525,7 +499,7 @@ export default function WorkspaceIndex({
                                                     handleToggleStar(e, board)
                                                 }
                                                 className="rounded-lg p-1 text-[#FBBF24] hover:bg-white/10"
-                                                title="Unstar board"
+                                                title="Unstar project"
                                             >
                                                 <Star className="h-4 w-4 fill-[#FBBF24]" />
                                             </button>
@@ -547,7 +521,7 @@ export default function WorkspaceIndex({
                                                 {board.cards_count} cards
                                             </span>
                                         </div>
-                                    </Link>
+                                    </a>
                                 );
                             })}
                         </div>
@@ -564,8 +538,8 @@ export default function WorkspaceIndex({
                         <p className="mx-auto mt-1 max-w-md text-sm text-zinc-400">
                             Create a department workspace (e.g. Web Development,
                             Marketing &amp; Media, Esports Operations, Events),
-                            assign 1 Team Leader, create custom member titles,
-                            and organize your team&apos;s boards.
+                            assign 1 Team Leader, set up job descriptions, and
+                            organize your team&apos;s projects.
                         </p>
                         {canCreateWorkspace ? (
                             <button
@@ -630,7 +604,7 @@ export default function WorkspaceIndex({
                                             {(ws.titles ?? []).length > 0 ? (
                                                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                                     <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                                        Titles:
+                                                        Job Descriptions:
                                                     </span>
                                                     {ws.titles.map((t) => (
                                                         <span
@@ -653,7 +627,7 @@ export default function WorkspaceIndex({
                                         >
                                             <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
                                             {ws.can_manage_department
-                                                ? `Team & Titles (${ws.members.length})`
+                                                ? `Team & Job Descriptions (${ws.members.length})`
                                                 : `Team (${ws.members.length})`}
                                         </button>
 
@@ -666,7 +640,7 @@ export default function WorkspaceIndex({
                                                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#FBBF24] px-3.5 py-2 text-xs font-bold text-black transition hover:bg-[#FCD34D]"
                                             >
                                                 <Plus className="h-3.5 w-3.5" />
-                                                New Board
+                                                New Project
                                             </button>
                                         ) : null}
 
@@ -685,7 +659,7 @@ export default function WorkspaceIndex({
                                     </div>
                                 </div>
 
-                                {/* Boards Grid */}
+                                {/* Projects Grid (Each project opens standalone in a new tab) */}
                                 <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                                     {ws.boards.map((board) => {
                                         const theme =
@@ -694,15 +668,20 @@ export default function WorkspaceIndex({
                                             ] ??
                                             BOARD_COVER_THEMES['gold-obsidian'];
                                         return (
-                                            <Link
+                                            <a
                                                 key={board.id}
                                                 href={`/admin/workspaces/${ws.id}/boards/${board.id}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
                                                 className={`group relative flex h-36 flex-col justify-between rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:border-[#FBBF24]/60 ${theme.cardClass}`}
                                             >
                                                 <div className="flex items-start justify-between gap-2">
                                                     <div className="min-w-0">
-                                                        <h3 className="truncate text-base font-bold text-white group-hover:text-[#FBBF24]">
-                                                            {board.title}
+                                                        <h3 className="flex items-center gap-1.5 truncate text-base font-bold text-white group-hover:text-[#FBBF24]">
+                                                            <span className="truncate">
+                                                                {board.title}
+                                                            </span>
+                                                            <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-80" />
                                                         </h3>
                                                         {board.description ? (
                                                             <p className="mt-1 line-clamp-2 text-xs text-zinc-400">
@@ -723,8 +702,8 @@ export default function WorkspaceIndex({
                                                         className="rounded-lg p-1 text-zinc-400 transition hover:bg-white/10 hover:text-[#FBBF24]"
                                                         title={
                                                             board.is_starred
-                                                                ? 'Unstar'
-                                                                : 'Star board'
+                                                                ? 'Unstar project'
+                                                                : 'Star project'
                                                         }
                                                     >
                                                         <Star
@@ -759,7 +738,7 @@ export default function WorkspaceIndex({
                                                         </span>
                                                     </div>
                                                 </div>
-                                            </Link>
+                                            </a>
                                         );
                                     })}
 
@@ -770,7 +749,7 @@ export default function WorkspaceIndex({
                                             className="flex h-36 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] text-sm font-semibold text-zinc-400 transition hover:border-[#FBBF24]/50 hover:bg-[#FBBF24]/5 hover:text-[#FBBF24]"
                                         >
                                             <Plus className="h-5 w-5" />
-                                            Create new board
+                                            Create new project
                                         </button>
                                     ) : null}
                                 </div>
@@ -854,63 +833,10 @@ export default function WorkspaceIndex({
                             placeholder="Search existing user or quick-create an outside hire..."
                         />
                         <p className="mt-1 text-[11px] text-zinc-500">
-                            Members can be added once this department has an
-                            assigned Team Leader.
+                            Job descriptions and department members can be
+                            managed inside the department once a Team Leader is
+                            assigned.
                         </p>
-                    </div>
-
-                    {/* Starter Custom Member Titles */}
-                    <div>
-                        <label className="mb-1 inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-                            <Tag className="h-3.5 w-3.5 text-[#FBBF24]" />
-                            Member Titles for this Department (Optional)
-                        </label>
-                        <div className="flex gap-2">
-                            <input
-                                type="text"
-                                value={draftTitleInput}
-                                onChange={(e) =>
-                                    setDraftTitleInput(e.target.value)
-                                }
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        addDraftTitle();
-                                    }
-                                }}
-                                placeholder="e.g. UI/UX Designer, Backend Dev, Video Editor, Marshall..."
-                                className="w-full rounded-xl border border-white/15 bg-[#18181b] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
-                            />
-                            <button
-                                type="button"
-                                onClick={addDraftTitle}
-                                className="shrink-0 rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/15 px-3 py-2 text-xs font-bold text-[#FBBF24] hover:bg-[#FBBF24]/25"
-                            >
-                                + Add
-                            </button>
-                        </div>
-
-                        {initialTitles.length > 0 ? (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                                {initialTitles.map((title) => (
-                                    <span
-                                        key={title}
-                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getTitleBadgeClass(title)}`}
-                                    >
-                                        {title}
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                removeDraftTitle(title)
-                                            }
-                                            className="rounded-full p-0.5 hover:bg-black/30"
-                                        >
-                                            <X className="h-3 w-3" />
-                                        </button>
-                                    </span>
-                                ))}
-                            </div>
-                        ) : null}
                     </div>
 
                     {/* Accent Color */}
@@ -942,11 +868,11 @@ export default function WorkspaceIndex({
                 </form>
             </BaseModal>
 
-            {/* Create Board Modal */}
+            {/* Create Project Modal */}
             <BaseModal
                 isOpen={Boolean(boardModalWorkspace)}
                 onClose={() => setBoardModalWorkspace(null)}
-                title={`New Board in ${boardModalWorkspace?.name ?? ''}`}
+                title={`New Project in ${boardModalWorkspace?.name ?? ''}`}
                 maxWidth="max-w-lg"
                 footer={
                     <div className="flex justify-end gap-2">
@@ -965,7 +891,7 @@ export default function WorkspaceIndex({
                         >
                             {boardForm.processing
                                 ? 'Creating...'
-                                : 'Create Board'}
+                                : 'Create Project'}
                         </button>
                     </div>
                 }
@@ -973,7 +899,7 @@ export default function WorkspaceIndex({
                 <form onSubmit={handleCreateBoard} className="space-y-4">
                     <div>
                         <label className="mb-1 block text-xs font-semibold text-zinc-300">
-                            Board Title
+                            Project Name
                         </label>
                         <input
                             type="text"
@@ -982,7 +908,7 @@ export default function WorkspaceIndex({
                             onChange={(e) =>
                                 boardForm.setData('title', e.target.value)
                             }
-                            placeholder="e.g. Q1 Campaign Deliverables, Sprint 12 Roadmap"
+                            placeholder="e.g. MSL 2026 Website, Q1 Campaign Deliverables"
                             className="w-full rounded-lg border border-white/15 bg-[#18181b] px-3 py-2 text-sm text-white outline-none focus:border-[#FBBF24]"
                         />
                     </div>
@@ -1054,7 +980,7 @@ export default function WorkspaceIndex({
                                     Department (All department members)
                                 </option>
                                 <option value="private">
-                                    Private (Board members &amp; Admins only)
+                                    Private (Project members &amp; Admins only)
                                 </option>
                             </select>
                         </div>
@@ -1079,11 +1005,11 @@ export default function WorkspaceIndex({
                 </form>
             </BaseModal>
 
-            {/* Department Team Leader, Custom Titles & Members Modal */}
+            {/* Department Team Leader, Job Descriptions & Members Modal */}
             <BaseModal
                 isOpen={Boolean(activeMembersWorkspace)}
                 onClose={() => setMembersModalWorkspace(null)}
-                title={`Team & Titles — ${activeMembersWorkspace?.name ?? ''}`}
+                title={`Team & Job Descriptions — ${activeMembersWorkspace?.name ?? ''}`}
                 maxWidth="max-w-2xl"
             >
                 {activeMembersWorkspace ? (
@@ -1096,7 +1022,7 @@ export default function WorkspaceIndex({
                                     1. Department Team Leader (1 per Department)
                                 </div>
                                 <span className="text-[11px] text-zinc-400">
-                                    Manages boards &amp; tasks
+                                    Manages projects &amp; tasks
                                 </span>
                             </div>
 
@@ -1143,8 +1069,8 @@ export default function WorkspaceIndex({
                             ) : (
                                 <div className="rounded-xl border border-dashed border-amber-400/30 bg-black/25 px-3.5 py-3 text-xs text-amber-200/90">
                                     No Team Leader assigned yet. Assign a Team
-                                    Leader below to unlock adding department
-                                    members.
+                                    Leader below to unlock job descriptions and
+                                    adding department members.
                                 </div>
                             )}
 
@@ -1183,15 +1109,15 @@ export default function WorkspaceIndex({
                             ) : null}
                         </div>
 
-                        {/* STEP 2: PER-DEPARTMENT CUSTOM MEMBER TITLES */}
+                        {/* STEP 2: PER-DEPARTMENT JOB DESCRIPTIONS (Unlocked after Team Leader is assigned) */}
                         <div className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
                                     <Tag className="h-4 w-4" />
-                                    2. Department Member Titles
+                                    2. Department Job Descriptions
                                 </div>
                                 <span className="text-[11px] text-zinc-400">
-                                    Custom titles for{' '}
+                                    Job descriptions for{' '}
                                     {activeMembersWorkspace.name}
                                 </span>
                             </div>
@@ -1211,7 +1137,7 @@ export default function WorkspaceIndex({
                                                     onClick={() =>
                                                         handleDeleteTitle(t.id)
                                                     }
-                                                    title="Delete title"
+                                                    title="Delete job description"
                                                     className="rounded-full p-0.5 hover:bg-black/30"
                                                 >
                                                     <X className="h-3 w-3" />
@@ -1222,61 +1148,75 @@ export default function WorkspaceIndex({
                                 </div>
                             ) : (
                                 <p className="text-xs text-zinc-400">
-                                    No custom titles created yet (e.g. UI/UX
+                                    No job descriptions created yet (e.g. UI/UX
                                     Designer, Backend Dev, Video Editor,
                                     Copywriter, Marshall).
                                 </p>
                             )}
 
                             {activeMembersWorkspace.can_manage_department ? (
-                                <form
-                                    onSubmit={handleCreateTitle}
-                                    className="space-y-2.5 border-t border-white/10 pt-3"
-                                >
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <input
-                                            type="text"
-                                            value={newTitleName}
-                                            onChange={(e) =>
-                                                setNewTitleName(e.target.value)
-                                            }
-                                            placeholder="New member title (e.g. UI/UX Designer, Video Editor)..."
-                                            className="min-w-[200px] flex-1 rounded-lg border border-white/15 bg-[#121216] px-3 py-1.5 text-xs text-white outline-none focus:border-[#FBBF24]"
-                                        />
-                                        <button
-                                            type="submit"
-                                            disabled={
-                                                !newTitleName.trim() ||
-                                                titleSubmitting
-                                            }
-                                            className="shrink-0 rounded-lg border border-sky-400/40 bg-sky-500/20 px-3.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30 disabled:opacity-45"
-                                        >
-                                            {titleSubmitting
-                                                ? 'Adding...'
-                                                : '+ Add Title'}
-                                        </button>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="text-[10px] text-zinc-500">
-                                            Badge color:
+                                !activeMembersWorkspace.has_team_leader ? (
+                                    <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                                        <Lock className="h-4 w-4 shrink-0 text-amber-400" />
+                                        <span>
+                                            Assign a{' '}
+                                            <strong>Team Leader</strong> in Step
+                                            1 first before adding job
+                                            descriptions.
                                         </span>
-                                        {titleColors.map((c) => (
-                                            <button
-                                                key={c}
-                                                type="button"
-                                                onClick={() =>
-                                                    setNewTitleColor(c)
-                                                }
-                                                className={`h-4 w-4 rounded-full ${TITLE_COLOR_DOTS[c] ?? 'bg-zinc-400'} transition ${
-                                                    newTitleColor === c
-                                                        ? 'ring-2 ring-white ring-offset-1 ring-offset-[#18181d]'
-                                                        : 'opacity-55 hover:opacity-100'
-                                                }`}
-                                                title={c}
-                                            />
-                                        ))}
                                     </div>
-                                </form>
+                                ) : (
+                                    <form
+                                        onSubmit={handleCreateTitle}
+                                        className="space-y-2.5 border-t border-white/10 pt-3"
+                                    >
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                type="text"
+                                                value={newTitleName}
+                                                onChange={(e) =>
+                                                    setNewTitleName(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                placeholder="New job description (e.g. UI/UX Designer, Backend Dev, Video Editor)..."
+                                                className="min-w-[200px] flex-1 rounded-lg border border-white/15 bg-[#121216] px-3 py-1.5 text-xs text-white outline-none focus:border-[#FBBF24]"
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={
+                                                    !newTitleName.trim() ||
+                                                    titleSubmitting
+                                                }
+                                                className="shrink-0 rounded-lg border border-sky-400/40 bg-sky-500/20 px-3.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30 disabled:opacity-45"
+                                            >
+                                                {titleSubmitting
+                                                    ? 'Adding...'
+                                                    : '+ Add Job Description'}
+                                            </button>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[10px] text-zinc-500">
+                                                Badge color:
+                                            </span>
+                                            {titleColors.map((c) => (
+                                                <button
+                                                    key={c}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setNewTitleColor(c)
+                                                    }
+                                                    className={`h-4 w-4 rounded-full ${TITLE_COLOR_DOTS[c] ?? 'bg-zinc-400'} transition ${
+                                                        newTitleColor === c
+                                                            ? 'ring-2 ring-white ring-offset-1 ring-offset-[#18181d]'
+                                                            : 'opacity-55 hover:opacity-100'
+                                                    }`}
+                                                    title={c}
+                                                />
+                                            ))}
+                                        </div>
+                                    </form>
+                                )
                             ) : null}
                         </div>
 
@@ -1351,7 +1291,8 @@ export default function WorkspaceIndex({
                                                     className="rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
                                                 >
                                                     <option value="">
-                                                        Select member title...
+                                                        Select job
+                                                        description...
                                                     </option>
                                                     {activeMembersWorkspace.titles.map(
                                                         (t) => (
@@ -1364,8 +1305,8 @@ export default function WorkspaceIndex({
                                                         ),
                                                     )}
                                                     <option value="__custom__">
-                                                        + Type a new custom
-                                                        title...
+                                                        + Type a new job
+                                                        description...
                                                     </option>
                                                 </select>
                                             ) : (
@@ -1381,7 +1322,7 @@ export default function WorkspaceIndex({
                                                                 e.target.value,
                                                             )
                                                         }
-                                                        placeholder="Member title (e.g. UI/UX Designer)"
+                                                        placeholder="Job description (e.g. UI/UX Designer)"
                                                         className="w-full rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
                                                     />
                                                     {(

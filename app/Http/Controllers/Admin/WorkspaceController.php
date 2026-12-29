@@ -497,13 +497,19 @@ class WorkspaceController extends Controller
     }
 
     /**
-     * Create a per-department custom member title (Super Admin ONLY).
+     * Create a per-department custom job description (Super Admin ONLY, requires Team Leader first).
      */
     public function storeTitle(Request $request, Workspace $workspace): RedirectResponse
     {
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can create department member titles.');
+        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can create department job descriptions.');
+
+        if (! $workspace->hasTeamLeader()) {
+            return back()->withErrors([
+                'title' => 'Please assign a Team Leader for this department before adding job descriptions.',
+            ]);
+        }
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:80'],
@@ -523,7 +529,7 @@ class WorkspaceController extends Controller
 
         if ($exists) {
             return back()->withErrors([
-                'title' => "Title \"{$name}\" already exists in this department.",
+                'title' => "Job description \"{$name}\" already exists in this department.",
             ]);
         }
 
@@ -535,22 +541,22 @@ class WorkspaceController extends Controller
             'created_by' => $admin->id,
         ]);
 
-        return back()->with('success', "Member title \"{$name}\" added to {$workspace->name}.");
+        return back()->with('success', "Job description \"{$name}\" added to {$workspace->name}.");
     }
 
     /**
-     * Delete a per-department custom member title (Super Admin ONLY).
+     * Delete a per-department custom job description (Super Admin ONLY).
      */
     public function destroyTitle(Request $request, Workspace $workspace, WorkspaceTitle $title): RedirectResponse
     {
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can delete department member titles.');
+        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can delete department job descriptions.');
         abort_unless($title->workspace_id === $workspace->id, 404);
 
         $title->delete();
 
-        return back()->with('success', 'Member title removed.');
+        return back()->with('success', 'Job description removed.');
     }
 
     /**
@@ -669,7 +675,7 @@ class WorkspaceController extends Controller
             'team_role' => $titleName,
         ]);
 
-        return back()->with('success', 'Member title and access updated.');
+        return back()->with('success', 'Member job description and access updated.');
     }
 
     public function removeMember(Request $request, Workspace $workspace, WorkspaceMember $member): RedirectResponse

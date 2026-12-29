@@ -222,10 +222,7 @@ class WorkspaceBoardController extends Controller
             'meta' => ['title' => $board->title],
         ]);
 
-        return redirect()->route('admin.workspaces.boards.show', [
-            'workspace' => $workspace->id,
-            'board' => $board->id,
-        ])->with('success', "Board \"{$board->title}\" created.");
+        return back()->with('success', "Project \"{$board->title}\" created.");
     }
 
     public function update(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
@@ -249,7 +246,7 @@ class WorkspaceBoardController extends Controller
             'cover_theme' => $validated['cover_theme'],
         ]);
 
-        return back()->with('success', 'Board settings updated.');
+        return back()->with('success', 'Project settings updated.');
     }
 
     public function toggleStar(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
@@ -273,7 +270,7 @@ class WorkspaceBoardController extends Controller
 
         $board->delete();
 
-        return redirect()->route('admin.workspaces.index')->with('success', 'Board deleted.');
+        return redirect()->route('admin.workspaces.index')->with('success', 'Project deleted.');
     }
 
     public function addMember(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
@@ -313,7 +310,7 @@ class WorkspaceBoardController extends Controller
             ],
         ]);
 
-        return back()->with('success', 'Member added to board.');
+        return back()->with('success', 'Member added to project.');
     }
 
     public function updateMember(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceBoardMember $member): RedirectResponse
@@ -330,7 +327,7 @@ class WorkspaceBoardController extends Controller
 
         $member->update($validated);
 
-        return back()->with('success', 'Board member role updated.');
+        return back()->with('success', 'Project member role updated.');
     }
 
     public function removeMember(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceBoardMember $member): RedirectResponse
@@ -342,6 +339,6 @@ class WorkspaceBoardController extends Controller
 
         $member->delete();
 
-        return back()->with('success', 'Member removed from board.');
+        return back()->with('success', 'Member removed from project.');
     }
 }
