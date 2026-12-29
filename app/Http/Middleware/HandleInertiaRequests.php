@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\AdminNotification;
 use App\Models\Setting;
+use App\Support\WorkspaceActorResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Middleware;
@@ -69,6 +70,19 @@ class HandleInertiaRequests extends Middleware
                 ->all();
         }
 
+        $webUser = $request->user('web');
+        $isAdminPath = str_starts_with(strtolower(trim($request->path(), '/')), 'admin');
+
+        $hasTeamWorkspace = false;
+        $teamWorkspaceHref = '/team-workspace';
+        if (! $isAdminPath && $webUser) {
+            $hasTeamWorkspace = WorkspaceActorResolver::portalUserHasWorkspace($webUser);
+            $teamWorkspaceHref = '/team-workspace';
+        } elseif ($admin) {
+            $hasTeamWorkspace = WorkspaceActorResolver::hasAssignedWorkspaceOrBoard($admin);
+            $teamWorkspaceHref = '/admin/workspaces';
+        }
+
         return [
             ...parent::share($request),
             'csrf_token' => csrf_token(),
@@ -77,6 +91,8 @@ class HandleInertiaRequests extends Middleware
                 'guard' => $admin ? 'admin' : 'web',
                 'is_super_admin' => (bool) ($admin && method_exists($admin, 'isSuperAdmin') ? $admin->isSuperAdmin() : in_array($admin?->user_type, ['Core Admin', 'Super Admin'], true)),
                 'permissions' => $permissions,
+                'has_team_workspace' => $hasTeamWorkspace,
+                'team_workspace_href' => $teamWorkspaceHref,
             ],
             'admin_notifications' => $adminNotifications,
             'admin_notifications_unread_count' => $adminNotificationsUnreadCount,

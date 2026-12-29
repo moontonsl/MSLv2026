@@ -288,8 +288,16 @@ class WorkspaceTest extends TestCase
             'team_role' => 'Broadcast Observer',
         ]);
 
-        // Team Leader CAN create a board inside their department
+        // Only Super Admin can create new projects; Team Leader gets 403 on project creation
         $this->actingAs($teamLeader, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/boards", [
+                'title' => 'Unauthorized Project',
+                'visibility' => 'workspace',
+            ])
+            ->assertForbidden();
+
+        // Super Admin creates the project, and Team Leader CAN manage its lists & settings
+        $this->actingAs($superAdmin, 'admin')
             ->post("/admin/workspaces/{$workspace->id}/boards", [
                 'title' => 'MCC Playoffs Production',
                 'visibility' => 'workspace',
@@ -300,6 +308,12 @@ class WorkspaceTest extends TestCase
 
         $board = WorkspaceBoard::firstOrFail();
         $this->assertSame(5, $board->lists()->count());
+
+        $this->actingAs($teamLeader, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists", [
+                'title' => 'Broadcast QA',
+            ])
+            ->assertStatus(201);
 
         // Team Leader CANNOT create departments, search all accounts, quick-create users,
         // assign Team Leaders, manage titles, or add/update/remove members
@@ -640,5 +654,158 @@ class WorkspaceTest extends TestCase
             ->assertOk();
 
         $this->assertDatabaseMissing('workspace_cards', ['id' => $cardId]);
+    }
+
+    public function test_portal_member_and_team_leader_access_team_workspace_with_role_specific_overviews(): void
+    {
+        $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
+        $portalLeader = $this->createPortalUser('Sam Belen', 'sam.belen', 'sam.belen@msl.ph', 'Student Leader');
+        $portalMember = $this->createPortalUser('Jenard Gregorio', 'jenard.dev', 'jenard@msl.ph', 'Student');
+        $portalOtherMember = $this->createPortalUser('Jenard Dummy', 'jenard.fe', 'jenard.fe@msl.ph', 'Student');
+        $unassignedStudent = $this->createPortalUser('Random Student', 'random.std', 'random@msl.ph', 'Student');
+
+        // Super Admin sets up Web Dev department, assigns Team Leader, members, and creates MSL 2026 project
+        $this->actingAs($superAdmin, 'admin')
+            ->post('/admin/workspaces', ['name' => 'Web Dev'])
+            ->assertRedirect();
+
+        $workspace = Workspace::firstOrFail();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/team-leader", [
+                'portal_user_id' => $portalLeader->id,
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'portal_user_id' => $portalMember->id,
+                'access_role' => 'member',
+                'team_role' => 'backend dev',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'portal_user_id' => $portalOtherMember->id,
+                'access_role' => 'member',
+                'team_role' => 'frontend dev',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/boards", [
+                'title' => 'MSL 2026',
+                'visibility' => 'workspace',
+                'seed_default_lists' => true,
+            ])
+            ->assertRedirect();
+
+        $board = WorkspaceBoard::firstOrFail();
+        $lists = $board->lists()->orderBy('position')->get();
+        $toDo = $lists[1];       // pending
+        $inProgress = $lists[2]; // ongoing
+        $done = $lists[4];       // completed
+
+        $memberAdmin = AdminUser::where('portal_user_id', $portalMember->id)->firstOrFail();
+        $otherMemberAdmin = AdminUser::where('portal_user_id', $portalOtherMember->id)->firstOrFail();
+
+        // Seed tasks: 1 pending (overdue) for member, 1 ongoing for member, 1 completed for member,
+        // plus 1 pending for other member (should appear in Team Leader overview, NOT in member's personal counts!)
+        $pendingCard = WorkspaceCard::create([
+            'list_id' => $toDo->id,
+            'board_id' => $board->id,
+            'title' => 'Account Creation',
+            'priority' => 'high',
+            'due_date' => now()->subDays(2)->format('Y-m-d'),
+            'assignee_ids' => [$memberAdmin->id],
+            'position' => 0,
+            'created_by' => $superAdmin->id,
+        ]);
+        WorkspaceCard::create([
+            'list_id' => $inProgress->id,
+            'board_id' => $board->id,
+            'title' => 'OAuth Integration',
+            'priority' => 'medium',
+            'assignee_ids' => [$memberAdmin->id],
+            'position' => 0,
+            'created_by' => $superAdmin->id,
+        ]);
+        WorkspaceCard::create([
+            'list_id' => $done->id,
+            'board_id' => $board->id,
+            'title' => 'Database Schema',
+            'priority' => 'low',
+            'due_date' => now()->subDays(5)->format('Y-m-d'), // Completed => NOT overdue
+            'assignee_ids' => [$memberAdmin->id],
+            'position' => 0,
+            'created_by' => $superAdmin->id,
+        ]);
+        WorkspaceCard::create([
+            'list_id' => $toDo->id,
+            'board_id' => $board->id,
+            'title' => 'Landing Page UI',
+            'priority' => 'medium',
+            'assignee_ids' => [$otherMemberAdmin->id],
+            'position' => 1,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        // 1. Unassigned portal student is blocked from /team-workspace
+        $this->actingAs($unassignedStudent, 'web')
+            ->get('/team-workspace')
+            ->assertForbidden();
+
+        // 2. Portal Member sees "My Projects Overview" with personal task metrics & no create project
+        $memberRes = $this->actingAs($portalMember, 'web')
+            ->get('/team-workspace')
+            ->assertOk();
+
+        $memberProps = $memberRes->original->getData()['page']['props'];
+        $this->assertTrue($memberProps['auth']['has_team_workspace']);
+        $this->assertSame('/team-workspace', $memberProps['auth']['team_workspace_href']);
+        $this->assertSame('member', $memberProps['actorRole']);
+        $this->assertSame('member', $memberProps['overview']['mode']);
+        $this->assertSame(1, $memberProps['overview']['active_projects']);
+        $this->assertSame(1, $memberProps['overview']['completed_tasks']);
+        $this->assertSame(1, $memberProps['overview']['pending_tasks']);
+        $this->assertSame(1, $memberProps['overview']['ongoing_tasks']);
+        $this->assertSame(1, $memberProps['overview']['overdue_tasks']);
+        $this->assertFalse($memberProps['workspaces'][0]['can_create_project']);
+
+        // Portal Member can open standalone board and move their task via /team-workspace routes
+        $this->actingAs($portalMember, 'web')
+            ->get("/team-workspace/{$workspace->id}/boards/{$board->id}")
+            ->assertOk();
+
+        $this->actingAs($portalMember, 'web')
+            ->postJson("/team-workspace/{$workspace->id}/boards/{$board->id}/cards/{$pendingCard->id}/move", [
+                'target_list_id' => $inProgress->id,
+                'position' => 1,
+            ])
+            ->assertOk();
+
+        // 3. Portal Team Leader sees "Team Overview" with all team metrics & member workload breakdown
+        $leaderRes = $this->actingAs($portalLeader, 'web')
+            ->get('/team-workspace')
+            ->assertOk();
+
+        $leaderProps = $leaderRes->original->getData()['page']['props'];
+        $this->assertTrue($leaderProps['auth']['has_team_workspace']);
+        $this->assertSame('team_leader', $leaderProps['actorRole']);
+        $this->assertSame('team_leader', $leaderProps['overview']['mode']);
+        $this->assertSame(1, $leaderProps['overview']['active_projects']);
+        $this->assertSame(3, $leaderProps['overview']['team_members']);
+        $this->assertSame(1, $leaderProps['overview']['completed_tasks']);
+        $this->assertSame(1, $leaderProps['overview']['pending_tasks']); // only Landing Page UI left in To Do after move
+        $this->assertSame(2, $leaderProps['overview']['ongoing_tasks']); // OAuth + moved Account Creation
+        $this->assertSame(1, $leaderProps['overview']['overdue_tasks']);
+        $this->assertCount(3, $leaderProps['overview']['team_breakdown']);
+        $this->assertFalse($leaderProps['workspaces'][0]['can_create_project']);
+
+        // Portal Team Leader can open standalone board via /team-workspace
+        $this->actingAs($portalLeader, 'web')
+            ->get("/team-workspace/{$workspace->id}/boards/{$board->id}")
+            ->assertOk();
     }
 }

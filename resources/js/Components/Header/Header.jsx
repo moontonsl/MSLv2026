@@ -128,7 +128,13 @@ function DesktopNavigation({
     );
 }
 
-function AccountMenuLinks({ userRole, guard, onClose }) {
+function AccountMenuLinks({
+    userRole,
+    guard,
+    hasTeamWorkspace,
+    teamWorkspaceHref,
+    onClose,
+}) {
     const isAdminGuard = guard === 'admin';
     const isCoreAdmin = userRole === 'Core Admin' || userRole === 'Super Admin';
 
@@ -154,6 +160,15 @@ function AccountMenuLinks({ userRole, guard, onClose }) {
             {showVerification && (
                 <Link href={verificationHref} className={linkClass} onClick={onClose}>
                     Verification
+                </Link>
+            )}
+            {hasTeamWorkspace && (
+                <Link
+                    href={teamWorkspaceHref || '/team-workspace'}
+                    className={linkClass}
+                    onClick={onClose}
+                >
+                    Team Workspace
                 </Link>
             )}
             <Link href={PUBLIC_ROUTES.tournaments} className={linkClass} onClick={onClose}>
@@ -313,6 +328,8 @@ const Header = ({ isLoggedIn: isLoggedInProp }) => {
                                         <AccountMenuLinks
                                             userRole={userRole}
                                             guard={auth?.guard}
+                                            hasTeamWorkspace={Boolean(auth?.has_team_workspace)}
+                                            teamWorkspaceHref={auth?.team_workspace_href}
                                             onClose={() => setIsAccountDropdownOpen(false)}
                                         />
                                     </div>

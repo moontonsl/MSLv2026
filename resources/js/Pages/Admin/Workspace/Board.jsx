@@ -44,6 +44,7 @@ export default function WorkspaceBoard({
     accessRoles = [],
     coverThemes = [],
     currentAdminId = null,
+    apiBase: initialApiBase = null,
 }) {
     const [lists, setLists] = useState(initialLists);
     const [search, setSearch] = useState('');
@@ -139,7 +140,8 @@ export default function WorkspaceBoard({
         team_role: visibleJobDescriptions[0] || 'Member',
     });
 
-    const apiBase = `/admin/workspaces/${workspace.id}/boards/${board.id}`;
+    const apiBase =
+        initialApiBase || `/admin/workspaces/${workspace.id}/boards/${board.id}`;
 
     // Filtered cards check
     const matchesFilters = (card) => {
@@ -1223,6 +1225,7 @@ export default function WorkspaceBoard({
                 card={activeCard}
                 workspaceId={workspace.id}
                 boardId={board.id}
+                apiBase={apiBase}
                 members={assignableMembers}
                 workspaceTitles={workspace?.titles || []}
                 canEdit={canEdit}

@@ -11,6 +11,7 @@ use App\Models\WorkspaceBoard;
 use App\Models\WorkspaceCard;
 use App\Models\WorkspaceMember;
 use App\Models\WorkspaceTitle;
+use App\Support\WorkspaceActorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,155 +43,15 @@ class WorkspaceController extends Controller
         $canMonitorAll = $isSuperAdmin || $admin->hasPermission('monitor_workspaces');
         $canCreateWorkspace = $isSuperAdmin;
 
-        $query = Workspace::query()
-            ->where('is_archived', false)
-            ->with([
-                'members.adminUser:id,name,email,role,account_source,portal_user_id',
-                'titles:id,workspace_id,name,color',
-                'boards' => function ($q) {
-                    $q->where('is_archived', false)
-                        ->with(['members.adminUser:id,name,email,role,account_source'])
-                        ->withCount('cards');
-                },
-            ])
-            ->orderBy('name');
-
-        if (! $canMonitorAll) {
-            $query->whereHas('members', fn ($q) => $q->where('admin_user_id', $admin->id));
-        }
-
-        $workspaces = $query->get()->map(function (Workspace $ws) use ($admin) {
-            $visibleBoards = $ws->boards
-                ->filter(fn (WorkspaceBoard $board) => $board->canView($admin))
-                ->map(fn (WorkspaceBoard $board) => [
-                    'id' => $board->id,
-                    'workspace_id' => $ws->id,
-                    'workspace_name' => $ws->name,
-                    'title' => $board->title,
-                    'description' => $board->description,
-                    'visibility' => $board->visibility,
-                    'cover_theme' => $board->cover_theme,
-                    'is_starred' => $board->is_starred,
-                    'cards_count' => $board->cards_count ?? 0,
-                    'access_role' => $board->effectiveAccessRole($admin),
-                    'can_edit' => $board->canEdit($admin),
-                    'can_manage' => $board->canManage($admin),
-                    'members_count' => $board->visibility === 'private'
-                        ? $board->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count()
-                        : $ws->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count(),
-                ])
-                ->values();
-
-            $myMembership = $ws->membershipFor($admin);
-            $teamLeader = $ws->teamLeader();
-
-            $sortedMembers = $ws->members
-                ->sortByDesc(fn (WorkspaceMember $m) => $m->is_team_leader ? 1 : 0)
-                ->values();
-
-            return [
-                'id' => $ws->id,
-                'name' => $ws->name,
-                'slug' => $ws->slug,
-                'description' => $ws->description,
-                'accent_color' => $ws->accent_color,
-                'icon' => $ws->icon,
-                'can_manage_department' => $ws->canManageDepartment($admin),
-                'can_manage' => $ws->canManage($admin),
-                'can_edit' => $ws->canEdit($admin),
-                'my_access_role' => $myMembership?->access_role ?? ($ws->canMonitor($admin) ? 'monitor' : null),
-                'my_team_role' => $myMembership?->team_role,
-                'has_team_leader' => $teamLeader !== null,
-                'team_leader' => $teamLeader ? [
-                    'id' => $teamLeader->id,
-                    'admin_user_id' => $teamLeader->admin_user_id,
-                    'name' => $teamLeader->adminUser?->name ?? 'Unknown',
-                    'email' => $teamLeader->adminUser?->email ?? '',
-                    'account_source' => $teamLeader->adminUser?->account_source ?? 'admin',
-                ] : null,
-                'titles' => $ws->titles->map(fn (WorkspaceTitle $t) => [
-                    'id' => $t->id,
-                    'name' => $t->name,
-                    'color' => $t->color,
-                ])->values(),
-                'members' => $sortedMembers->map(fn (WorkspaceMember $m) => [
-                    'id' => $m->id,
-                    'admin_user_id' => $m->admin_user_id,
-                    'name' => $m->adminUser?->name ?? 'Unknown',
-                    'email' => $m->adminUser?->email ?? '',
-                    'account_source' => $m->adminUser?->account_source ?? 'admin',
-                    'access_role' => $m->access_role,
-                    'is_team_leader' => (bool) $m->is_team_leader,
-                    'team_role' => $m->is_team_leader ? Workspace::TEAM_LEADER_TITLE : $m->team_role,
-                ])->values(),
-                'boards' => $visibleBoards,
-            ];
-        })->values();
-
-        $starredBoards = $workspaces
-            ->flatMap(fn (array $ws) => $ws['boards'])
-            ->where('is_starred', true)
-            ->values();
-
-        // Admin Monitoring Overview Metrics
-        $monitoring = null;
-        if ($canMonitorAll) {
-            $totalWorkspaces = Workspace::where('is_archived', false)->count();
-            $totalBoards = WorkspaceBoard::where('is_archived', false)->count();
-            $openCards = WorkspaceCard::where('is_archived', false)->count();
-            $overdueCards = WorkspaceCard::where('is_archived', false)
-                ->whereNotNull('due_date')
-                ->where('due_date', '<', now())
-                ->count();
-
-            $teamLeadersCount = WorkspaceMember::query()
-                ->where('is_team_leader', true)
-                ->count();
-
-            $totalMembersCount = WorkspaceMember::query()
-                ->where('is_team_leader', false)
-                ->count();
-
-            $roleCounts = WorkspaceMember::query()
-                ->selectRaw('team_role, COUNT(DISTINCT admin_user_id) as total')
-                ->whereRaw('LOWER(team_role) NOT IN (?, ?, ?, ?)', ['super admin', 'super_admin', 'core admin', 'core_admin'])
-                ->groupBy('team_role')
-                ->orderByDesc('total')
-                ->pluck('total', 'team_role')
-                ->all();
-
-            $recentActivities = WorkspaceActivity::query()
-                ->with(['actor:id,name,email', 'workspace:id,name', 'board:id,title'])
-                ->latest('created_at')
-                ->take(10)
-                ->get()
-                ->map(fn (WorkspaceActivity $a) => [
-                    'id' => $a->id,
-                    'actor_name' => $a->actor?->name ?? 'System',
-                    'workspace_name' => $a->workspace?->name,
-                    'board_title' => $a->board?->title,
-                    'action' => $a->action,
-                    'meta' => $a->meta ?? [],
-                    'created_at' => $a->created_at?->diffForHumans(),
-                ])
-                ->values();
-
-            $monitoring = [
-                'total_workspaces' => $totalWorkspaces,
-                'total_boards' => $totalBoards,
-                'open_cards' => $openCards,
-                'overdue_cards' => $overdueCards,
-                'team_leaders_count' => $teamLeadersCount,
-                'total_members_count' => $totalMembersCount,
-                'role_counts' => $roleCounts,
-                'recent_activities' => $recentActivities,
-            ];
-        }
+        $payload = WorkspaceActorResolver::buildHubPayload($admin);
 
         return Inertia::render('Admin/Workspace/Index', [
-            'workspaces' => $workspaces,
-            'starredBoards' => $starredBoards,
-            'monitoring' => $monitoring,
+            'workspaces' => $payload['workspaces'],
+            'starredBoards' => $payload['starredBoards'],
+            'monitoring' => $payload['monitoring'],
+            'overview' => $payload['overview'],
+            'actorRole' => $payload['actorRole'],
+            'projectUrlPrefix' => '/admin/workspaces',
             'isSuperAdmin' => $isSuperAdmin,
             'canCreateWorkspace' => $canCreateWorkspace,
             'canMonitorAll' => $canMonitorAll,

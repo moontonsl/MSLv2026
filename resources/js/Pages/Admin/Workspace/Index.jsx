@@ -1,10 +1,10 @@
 import BaseModal from '@/Components/Admin/BaseModal';
 import DeleteConfirmationModal from '@/Components/Admin/DeleteConfirmationModal';
 import UserCombobox from '@/Components/Admin/Workspace/UserCombobox';
+import WorkspaceOverviewPanel from '@/Components/Admin/Workspace/WorkspaceOverviewPanel';
 import {
     ACCESS_ROLE_STYLES,
     BOARD_COVER_THEMES,
-    formatActivityMessage,
     getInitials,
     getTitleBadgeClass,
     TITLE_COLOR_DOTS,
@@ -13,15 +13,12 @@ import {
 import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
-    Activity,
     AlertTriangle,
     Crown,
     ExternalLink,
     Eye,
     FolderKanban,
     Globe2,
-    Kanban,
-    Layers,
     Lock,
     Plus,
     ShieldCheck,
@@ -38,6 +35,7 @@ export default function WorkspaceIndex({
     workspaces = [],
     starredBoards = [],
     monitoring = null,
+    overview = null,
     isSuperAdmin = false,
     canCreateWorkspace = false,
     canMonitorAll = false,
@@ -347,119 +345,12 @@ export default function WorkspaceIndex({
                     </div>
                 ) : null}
 
-                {/* Admin Monitoring Overview Strip */}
-                {monitoring ? (
-                    <div className="space-y-4 rounded-2xl border border-white/10 bg-[#121216] p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <h2 className="text-sm font-bold uppercase tracking-wider text-[#FBBF24]">
-                                    Department Monitoring Overview
-                                </h2>
-                                <p className="text-xs text-zinc-400">
-                                    Live snapshot across all departments, team
-                                    leaders, job descriptions, and active
-                                    projects.
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(monitoring.role_counts ?? {})
-                                    .length > 0 ? (
-                                    Object.entries(monitoring.role_counts).map(
-                                        ([role, count]) => (
-                                            <span
-                                                key={role}
-                                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getTitleBadgeClass(role)}`}
-                                            >
-                                                {role}
-                                                <span className="rounded-full bg-black/40 px-1.5 py-0.2 text-[10px]">
-                                                    {count}
-                                                </span>
-                                            </span>
-                                        ),
-                                    )
-                                ) : (
-                                    <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-zinc-400">
-                                        No assigned job descriptions yet
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                                <div className="flex items-center justify-between text-xs text-zinc-400">
-                                    <span>Departments</span>
-                                    <FolderKanban className="h-4 w-4 text-amber-400" />
-                                </div>
-                                <p className="mt-2 text-2xl font-bold text-white">
-                                    {monitoring.total_workspaces}
-                                </p>
-                            </div>
-                            <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                                <div className="flex items-center justify-between text-xs text-zinc-400">
-                                    <span>Active Projects</span>
-                                    <Kanban className="h-4 w-4 text-sky-400" />
-                                </div>
-                                <p className="mt-2 text-2xl font-bold text-white">
-                                    {monitoring.total_boards}
-                                </p>
-                            </div>
-                            <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                                <div className="flex items-center justify-between text-xs text-zinc-400">
-                                    <span>Open Cards</span>
-                                    <Layers className="h-4 w-4 text-emerald-400" />
-                                </div>
-                                <p className="mt-2 text-2xl font-bold text-white">
-                                    {monitoring.open_cards}
-                                </p>
-                            </div>
-                            <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                                <div className="flex items-center justify-between text-xs text-zinc-400">
-                                    <span>Overdue Tasks</span>
-                                    <AlertTriangle className="h-4 w-4 text-rose-400" />
-                                </div>
-                                <p className="mt-2 text-2xl font-bold text-rose-400">
-                                    {monitoring.overdue_cards}
-                                </p>
-                            </div>
-                        </div>
-
-                        {(monitoring.recent_activities ?? []).length > 0 ? (
-                            <div className="border-t border-white/10 pt-3">
-                                <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
-                                    <Activity className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                    Recent Team Activity
-                                </div>
-                                <div className="grid gap-1.5 md:grid-cols-2">
-                                    {monitoring.recent_activities
-                                        .slice(0, 6)
-                                        .map((act) => (
-                                            <div
-                                                key={act.id}
-                                                className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-3 py-1.5 text-xs"
-                                            >
-                                                <span className="truncate text-zinc-300">
-                                                    <strong className="text-white">
-                                                        {act.actor_name}
-                                                    </strong>{' '}
-                                                    {formatActivityMessage(act)}
-                                                    {act.board_title ? (
-                                                        <span className="text-zinc-500">
-                                                            {' '}
-                                                            in {act.board_title}
-                                                        </span>
-                                                    ) : null}
-                                                </span>
-                                                <span className="shrink-0 text-[11px] text-zinc-500">
-                                                    {act.created_at}
-                                                </span>
-                                            </div>
-                                        ))}
-                                </div>
-                            </div>
-                        ) : null}
-                    </div>
-                ) : null}
+                {/* Role-based Overview Strip (Super Admin: Department Monitoring | Team Leader: Team Overview | Member: My Projects Overview) */}
+                <WorkspaceOverviewPanel
+                    overview={
+                        overview ?? (monitoring ? { mode: 'admin', ...monitoring } : null)
+                    }
+                />
 
                 {/* Starred Projects */}
                 {starredBoards.length > 0 ? (
@@ -639,7 +530,7 @@ export default function WorkspaceIndex({
                                                 : `Team (${ws.members.length})`}
                                         </button>
 
-                                        {ws.can_edit ? (
+                                        {ws.can_create_project ? (
                                             <button
                                                 type="button"
                                                 onClick={() =>
@@ -750,7 +641,7 @@ export default function WorkspaceIndex({
                                         );
                                     })}
 
-                                    {ws.can_edit ? (
+                                    {ws.can_create_project ? (
                                         <button
                                             type="button"
                                             onClick={() => openBoardModal(ws)}

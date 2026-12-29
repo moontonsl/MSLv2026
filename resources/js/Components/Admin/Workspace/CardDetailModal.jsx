@@ -26,6 +26,7 @@ export default function CardDetailModal({
     card,
     workspaceId,
     boardId,
+    apiBase = null,
     members = [],
     workspaceTitles = [],
     canEdit = false,
@@ -69,7 +70,9 @@ export default function CardDetailModal({
 
     if (!card) return null;
 
-    const baseUrl = `/admin/workspaces/${workspaceId}/boards/${boardId}/cards/${card.id}`;
+    const baseUrl = apiBase
+        ? `${apiBase}/cards/${card.id}`
+        : `/admin/workspaces/${workspaceId}/boards/${boardId}/cards/${card.id}`;
 
     const handleSave = async () => {
         if (!canModifyTask || !title.trim()) return;

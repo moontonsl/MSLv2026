@@ -11,6 +11,7 @@ use App\Models\WorkspaceCard;
 use App\Models\WorkspaceCardChecklist;
 use App\Models\WorkspaceCardComment;
 use App\Models\WorkspaceList;
+use App\Support\WorkspaceActorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,9 +21,8 @@ class WorkspaceKanbanController extends Controller
     private function authorizeBoardEdit(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($board->canEdit($admin), 403, 'You do not have permission to modify tasks on this project.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->canEdit($admin), 403, 'You do not have permission to modify tasks on this project.');
 
         return $admin;
     }
@@ -30,9 +30,8 @@ class WorkspaceKanbanController extends Controller
     private function authorizeTaskManage(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($board->canManageTasks($admin), 403, 'You do not have permission to manage tasks on this project.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->canManageTasks($admin), 403, 'You do not have permission to manage tasks on this project.');
 
         return $admin;
     }

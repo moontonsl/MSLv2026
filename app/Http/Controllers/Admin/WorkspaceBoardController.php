@@ -10,6 +10,7 @@ use App\Models\WorkspaceBoard;
 use App\Models\WorkspaceBoardMember;
 use App\Models\WorkspaceCard;
 use App\Models\WorkspaceList;
+use App\Support\WorkspaceActorResolver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,12 +18,19 @@ use Inertia\Response;
 
 class WorkspaceBoardController extends Controller
 {
+    private function resolveActor(Request $request): AdminUser
+    {
+        $actor = WorkspaceActorResolver::resolve($request);
+        abort_unless($actor !== null, 403, 'You do not have access to this project.');
+
+        return $actor;
+    }
+
     public function show(Request $request, Workspace $workspace, WorkspaceBoard $board): Response
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
 
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
+        $admin = $this->resolveActor($request);
         $workspace->load([
             'members.adminUser:id,name,email,role,account_source',
             'titles:id,workspace_id,name,color',
@@ -137,6 +145,9 @@ class WorkspaceBoardController extends Controller
             ->values()
             ->all();
 
+        $isPortalRoute = str_starts_with(trim($request->path(), '/'), 'team-workspace');
+        $apiBase = ($isPortalRoute ? '/team-workspace' : '/admin/workspaces') . "/{$workspace->id}/boards/{$board->id}";
+
         return Inertia::render('Admin/Workspace/Board', [
             'workspace' => [
                 'id' => $workspace->id,
@@ -175,14 +186,14 @@ class WorkspaceBoardController extends Controller
             'coverThemes' => WorkspaceBoard::COVER_THEMES,
             'priorities' => WorkspaceCard::PRIORITIES,
             'currentAdminId' => $admin->id,
+            'apiBase' => $apiBase,
         ]);
     }
 
     public function store(Request $request, Workspace $workspace): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($workspace->canEdit($admin), 403);
+        $admin = $this->resolveActor($request);
+        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can create new projects.');
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:160'],
@@ -235,8 +246,7 @@ class WorkspaceBoardController extends Controller
     public function update(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
+        $admin = $this->resolveActor($request);
         abort_unless($board->canManage($admin), 403);
 
         $validated = $request->validate([
@@ -259,8 +269,7 @@ class WorkspaceBoardController extends Controller
     public function toggleStar(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
+        $admin = $this->resolveActor($request);
         abort_unless($board->canView($admin), 403);
 
         $board->update(['is_starred' => !$board->is_starred]);
@@ -271,13 +280,15 @@ class WorkspaceBoardController extends Controller
     public function destroy(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
+        $admin = $this->resolveActor($request);
         abort_unless($board->canManage($admin), 403);
 
         $board->delete();
 
-        return redirect()->route('admin.workspaces.index')->with('success', 'Project deleted.');
+        $isPortalRoute = str_starts_with(trim($request->path(), '/'), 'team-workspace');
+
+        return redirect()->route($isPortalRoute ? 'portal.workspaces.index' : 'admin.workspaces.index')
+            ->with('success', 'Project deleted.');
     }
 
     public function addMember(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
