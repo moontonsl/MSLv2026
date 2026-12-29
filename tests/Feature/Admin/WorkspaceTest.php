@@ -296,7 +296,7 @@ class WorkspaceTest extends TestCase
             ])
             ->assertForbidden();
 
-        // Super Admin creates the project, and Team Leader CAN manage its lists & settings
+        // Super Admin creates the project with standard 5 workflow columns
         $this->actingAs($superAdmin, 'admin')
             ->post("/admin/workspaces/{$workspace->id}/boards", [
                 'title' => 'MCC Playoffs Production',
@@ -307,30 +307,63 @@ class WorkspaceTest extends TestCase
             ->assertRedirect();
 
         $board = WorkspaceBoard::firstOrFail();
-        $this->assertSame(5, $board->lists()->count());
+        $this->assertSame(
+            ['Backlog / Revision', 'Task', 'In Progress', 'In Review', 'Done'],
+            $board->lists()->orderBy('position')->pluck('title')->all()
+        );
+
+        // Team Leader CAN add job descriptions and add/update/remove members in their OWN department
+        $this->actingAs($teamLeader, 'admin')
+            ->getJson('/admin/workspaces/search-users?q=Other')
+            ->assertOk();
 
         $this->actingAs($teamLeader, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists", [
-                'title' => 'Broadcast QA',
+            ->post("/admin/workspaces/{$workspace->id}/titles", [
+                'name' => 'Caster',
             ])
-            ->assertStatus(201);
+            ->assertRedirect();
 
-        // Team Leader CANNOT create departments, search all accounts, quick-create users,
-        // assign Team Leaders, manage titles, or add/update/remove members
+        $this->actingAs($teamLeader, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'admin_user_id' => $otherUser->id,
+                'access_role' => 'member',
+                'team_role' => 'Caster',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('workspace_members', [
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $otherUser->id,
+            'team_role' => 'Caster',
+        ]);
+
+        // Team Leader CAN create, update, assign multiple members to, and delete tasks
+        $taskList = $board->lists()->where('title', 'Task')->firstOrFail();
+        $tlCardRes = $this->actingAs($teamLeader, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$taskList->id}/cards", [
+                'title' => 'Overlay Setup',
+                'assignee_ids' => [$member->id, $otherUser->id],
+                'checklists' => ['Draft overlay', 'Test stream feed'],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('card.approval_status', 'approved');
+
+        $tlCardId = $tlCardRes->json('card.id');
+        $this->assertSame([$member->id, $otherUser->id], $tlCardRes->json('card.assignee_ids'));
+
+        $this->actingAs($teamLeader, 'admin')
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$tlCardId}", [
+                'title' => 'Overlay Setup v2',
+            ])
+            ->assertOk();
+
+        $this->actingAs($teamLeader, 'admin')
+            ->deleteJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$tlCardId}")
+            ->assertOk();
+
+        // Team Leader CANNOT create/delete departments or assign/replace Team Leader
         $this->actingAs($teamLeader, 'admin')
             ->post('/admin/workspaces', ['name' => 'Unauthorized Dept'])
-            ->assertForbidden();
-
-        $this->actingAs($teamLeader, 'admin')
-            ->getJson('/admin/workspaces/search-users?q=a')
-            ->assertForbidden();
-
-        $this->actingAs($teamLeader, 'admin')
-            ->postJson('/admin/workspaces/quick-create-user', [
-                'name' => 'Rogue',
-                'email' => 'rogue@msl.test',
-                'password' => 'password123',
-            ])
             ->assertForbidden();
 
         $this->actingAs($teamLeader, 'admin')
@@ -340,40 +373,20 @@ class WorkspaceTest extends TestCase
             ->assertForbidden();
 
         $this->actingAs($teamLeader, 'admin')
-            ->post("/admin/workspaces/{$workspace->id}/titles", [
-                'name' => 'Caster',
-            ])
+            ->delete("/admin/workspaces/{$workspace->id}")
             ->assertForbidden();
 
-        $this->actingAs($teamLeader, 'admin')
-            ->delete("/admin/workspaces/{$workspace->id}/titles/{$title->id}")
-            ->assertForbidden();
-
-        $this->actingAs($teamLeader, 'admin')
+        // Regular Member CANNOT add members or search users
+        $this->actingAs($member, 'admin')
             ->post("/admin/workspaces/{$workspace->id}/members", [
                 'admin_user_id' => $otherUser->id,
                 'access_role' => 'member',
-                'team_role' => 'Broadcast Observer',
+                'team_role' => 'Caster',
             ])
-            ->assertForbidden();
-
-        $this->actingAs($teamLeader, 'admin')
-            ->patch("/admin/workspaces/{$workspace->id}/members/{$memberRow->id}", [
-                'access_role' => 'viewer',
-                'team_role' => 'Broadcast Observer',
-            ])
-            ->assertForbidden();
-
-        $this->actingAs($teamLeader, 'admin')
-            ->delete("/admin/workspaces/{$workspace->id}/members/{$memberRow->id}")
-            ->assertForbidden();
-
-        $this->actingAs($teamLeader, 'admin')
-            ->delete("/admin/workspaces/{$workspace->id}")
             ->assertForbidden();
     }
 
-    public function test_member_can_use_kanban_while_viewer_and_monitoring_admin_are_read_only_and_outsider_is_blocked(): void
+    public function test_member_workflow_grab_submit_review_propose_approval_and_team_leader_review(): void
     {
         $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
         $lead = $this->createAdmin('Team Leader', 'lead@msl.test', 'Staff', ['access_workspace']);
@@ -412,50 +425,59 @@ class WorkspaceTest extends TestCase
 
         $board = WorkspaceBoard::create([
             'workspace_id' => $workspace->id,
-            'title' => 'UI Polish Board',
+            'title' => 'UI Polish Project',
             'visibility' => 'workspace',
             'cover_theme' => 'violet-nebula',
-            'created_by' => $lead->id,
+            'created_by' => $superAdmin->id,
         ]);
 
         $privateBoard = WorkspaceBoard::create([
             'workspace_id' => $workspace->id,
-            'title' => 'Private Architecture Board',
+            'title' => 'Private Architecture Project',
             'visibility' => 'private',
             'cover_theme' => 'crimson-ember',
-            'created_by' => $lead->id,
+            'created_by' => $superAdmin->id,
         ]);
 
-        $todo = WorkspaceList::create(['board_id' => $board->id, 'title' => 'To Do', 'position' => 0]);
-        $inProgress = WorkspaceList::create(['board_id' => $board->id, 'title' => 'In Progress', 'position' => 1]);
+        $backlog = WorkspaceList::create(['board_id' => $board->id, 'title' => 'Backlog / Revision', 'position' => 0]);
+        $taskList = WorkspaceList::create(['board_id' => $board->id, 'title' => 'Task', 'position' => 1]);
+        $inProgress = WorkspaceList::create(['board_id' => $board->id, 'title' => 'In Progress', 'position' => 2]);
+        $inReview = WorkspaceList::create(['board_id' => $board->id, 'title' => 'In Review', 'position' => 3]);
+        $done = WorkspaceList::create(['board_id' => $board->id, 'title' => 'Done', 'position' => 4]);
 
-        // Member can create, move card, add checklist & comment
-        $createRes = $this->actingAs($frontendDev, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$todo->id}/cards", [
+        // 1. Member proposes a task -> saved as pending_approval
+        $proposeRes = $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$taskList->id}/cards", [
                 'title' => 'Build Kanban Board UI',
                 'priority' => 'high',
+                'checklists' => ['Wire drag and drop'],
             ])
-            ->assertStatus(201);
+            ->assertStatus(201)
+            ->assertJsonPath('card.approval_status', 'pending_approval');
 
-        $cardId = $createRes->json('card.id');
+        $cardId = $proposeRes->json('card.id');
+        $checkId = $proposeRes->json('card.checklists.0.id');
 
+        // Member CANNOT approve their own task proposal
         $this->actingAs($frontendDev, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
-                'target_list_id' => $inProgress->id,
-                'position' => 0,
-            ])
-            ->assertOk();
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/approve")
+            ->assertForbidden();
 
-        $this->assertSame($inProgress->id, WorkspaceCard::find($cardId)->list_id);
+        // Team Leader (or Super Admin) approves proposed task -> enters "Task" column as approved
+        $this->actingAs($lead, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/approve")
+            ->assertOk()
+            ->assertJsonPath('card.approval_status', 'approved')
+            ->assertJsonPath('card.list_id', $taskList->id);
 
-        $checkRes = $this->actingAs($frontendDev, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists", [
-                'title' => 'Wire drag and drop',
-            ])
-            ->assertStatus(201);
+        // 2. Member grabs available task from "Task" -> assigned to member & moved to "In Progress"
+        $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/grab")
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $inProgress->id)
+            ->assertJsonPath('card.assignee_ids', [$frontendDev->id]);
 
-        $checkId = $checkRes->json('item.id');
-
+        // Member can check off subtasks & comment, but CANNOT edit card metadata or move directly to Done
         $this->actingAs($frontendDev, 'admin')
             ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists/{$checkId}")
             ->assertOk()
@@ -467,13 +489,73 @@ class WorkspaceTest extends TestCase
             ])
             ->assertStatus(201);
 
+        $this->actingAs($frontendDev, 'admin')
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}", [
+                'title' => 'Unauthorized Rename',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
+                'target_list_id' => $done->id,
+                'position' => 0,
+            ])
+            ->assertForbidden();
+
+        // 3. Member submits task for checking -> moves to "In Review"
+        $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/submit-review")
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $inReview->id);
+
+        // Member CANNOT review/mark Done themselves; Super Admin also CANNOT review execution
+        $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/review", [
+                'decision' => 'approve',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/review", [
+                'decision' => 'approve',
+            ])
+            ->assertForbidden();
+
+        // 4. Team Leader returns task for revision -> moves to "Backlog / Revision" with note
+        $this->actingAs($lead, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/review", [
+                'decision' => 'revision',
+                'revision_note' => 'Fix mobile spacing on header.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $backlog->id)
+            ->assertJsonPath('card.revision_note', 'Fix mobile spacing on header.');
+
+        // Member resumes from Backlog / Revision -> In Progress -> re-submits -> Team Leader marks Done
+        $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/grab")
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $inProgress->id);
+
+        $this->actingAs($frontendDev, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/submit-review")
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $inReview->id);
+
+        $this->actingAs($lead, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/review", [
+                'decision' => 'approve',
+            ])
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $done->id);
+
         // Viewer can view board, but cannot create cards
         $this->actingAs($designerViewer, 'admin')
             ->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")
             ->assertOk();
 
         $this->actingAs($designerViewer, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$todo->id}/cards", [
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$taskList->id}/cards", [
                 'title' => 'Unauthorized Card',
             ])
             ->assertForbidden();

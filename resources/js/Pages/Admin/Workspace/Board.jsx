@@ -15,13 +15,17 @@ import { Head, router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import {
     Activity,
+    AlertTriangle,
     Calendar,
+    CheckCircle2,
     CheckSquare,
+    Clock,
     Eye,
-    GripVertical,
+    Hand,
     Lock,
     MessageSquare,
     Plus,
+    RotateCcw,
     Search,
     Settings,
     Square,
@@ -33,11 +37,29 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+function getListStage(title = '') {
+    const t = String(title).toLowerCase();
+    if (t.includes('done') || t.includes('complete') || t.includes('finish')) {
+        return 'done';
+    }
+    if (t.includes('review') || t.includes('checking')) {
+        return 'in_review';
+    }
+    if (t.includes('progress') || t.includes('ongoing') || t.includes('doing')) {
+        return 'in_progress';
+    }
+    if (t.includes('backlog') || t.includes('revision')) {
+        return 'revision';
+    }
+    return 'task';
+}
+
 export default function WorkspaceBoard({
     workspace,
     board,
     members = [],
     lists: initialLists = [],
+    pendingTasks: initialPendingTasks = [],
     activities = [],
     staffUsers = [],
     teamRoles = [],
@@ -46,19 +68,20 @@ export default function WorkspaceBoard({
     currentAdminId = null,
     apiBase: initialApiBase = null,
 }) {
+    const { auth } = usePage().props;
+
     const [lists, setLists] = useState(initialLists);
+    const [pendingTasks, setPendingTasks] = useState(initialPendingTasks);
     const [search, setSearch] = useState('');
     const [roleFilter, setRoleFilter] = useState('all');
     const [priorityFilter, setPriorityFilter] = useState('all');
 
-    const [addingList, setAddingList] = useState(false);
-    const [newListTitle, setNewListTitle] = useState('');
-    const [addingCardListId, setAddingCardListId] = useState(null);
-    const [newCardTitle, setNewCardTitle] = useState('');
-
-    // Dedicated Create Task Modal state (used by Super Admin & quick full-task creation)
+    // Create / Propose Task Modal state
     const [createTaskOpen, setCreateTaskOpen] = useState(false);
-    const [taskListId, setTaskListId] = useState(() => initialLists[0]?.id ?? '');
+    const [taskListId, setTaskListId] = useState(() => {
+        const taskList = initialLists.find((l) => getListStage(l.title) === 'task');
+        return taskList?.id ?? initialLists[0]?.id ?? '';
+    });
     const [taskTitle, setTaskTitle] = useState('');
     const [taskDescription, setTaskDescription] = useState('');
     const [taskPriority, setTaskPriority] = useState('medium');
@@ -70,26 +93,34 @@ export default function WorkspaceBoard({
     const [taskSubmitting, setTaskSubmitting] = useState(false);
     const [taskError, setTaskError] = useState('');
 
+    // Inline quick-revision modal for Team Leader returning an In Review task
+    const [revisionTarget, setRevisionTarget] = useState(null);
+    const [revisionReason, setRevisionReason] = useState('');
+    const [workflowBusyId, setWorkflowBusyId] = useState(null);
+
     const [activeCard, setActiveCard] = useState(null);
     const [activityOpen, setActivityOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [deleteBoardOpen, setDeleteBoardOpen] = useState(false);
 
-    // Drag-and-drop state
+    // Card drag-and-drop state
     const [dragCard, setDragCard] = useState(null);
     const [dragOverListId, setDragOverListId] = useState(null);
-    const [dragListId, setDragListId] = useState(null);
 
-    const { auth } = usePage().props;
     const isSuperAdmin = Boolean(board.is_super_admin ?? auth?.is_super_admin);
+    const isTeamLeader = Boolean(board.is_team_leader);
+    const isMember = Boolean(board.is_member);
     const canEdit = isSuperAdmin ? false : Boolean(board.can_edit);
-    const canCreateTask = isSuperAdmin
-        ? true
-        : Boolean(board.can_create_task ?? board.can_edit);
     const canManageTasks = isSuperAdmin
         ? true
-        : Boolean(board.can_manage_tasks ?? canCreateTask);
+        : Boolean(board.can_manage_tasks ?? isTeamLeader);
+    const canReviewTasks = Boolean(board.can_review_tasks ?? isTeamLeader);
+    const canApproveProposals = Boolean(
+        board.can_approve_proposals ?? (isSuperAdmin || isTeamLeader),
+    );
+    const canProposeTask = Boolean(board.can_propose_task ?? isMember);
+    const canCreateTask = canManageTasks || canProposeTask;
     const canManage = Boolean(board.can_manage);
     const canManageMembers = Boolean(board.can_manage_members);
     const theme =
@@ -143,7 +174,20 @@ export default function WorkspaceBoard({
     const apiBase =
         initialApiBase || `/admin/workspaces/${workspace.id}/boards/${board.id}`;
 
-    // Filtered cards check
+    const isAssignedToMe = (card) =>
+        currentAdminId !== null &&
+        Array.isArray(card?.assignee_ids) &&
+        card.assignee_ids.map(Number).includes(Number(currentAdminId));
+
+    const canDragCard = (card, listStage) => {
+        if (!canEdit) return false;
+        if (isTeamLeader) return true;
+        if (!isMember) return false;
+        if (listStage === 'in_review' || listStage === 'done') return false;
+        if (listStage === 'in_progress') return isAssignedToMe(card);
+        return true;
+    };
+
     const matchesFilters = (card) => {
         if (search.trim()) {
             const q = search.toLowerCase();
@@ -163,42 +207,22 @@ export default function WorkspaceBoard({
         return true;
     };
 
-    const handleAddList = async (e) => {
-        e.preventDefault();
-        if (!canEdit || !newListTitle.trim()) return;
-        const { data } = await axios.post(`${apiBase}/lists`, {
-            title: newListTitle.trim(),
-        });
-        setLists((prev) => [...prev, data.list]);
-        setNewListTitle('');
-        setAddingList(false);
-    };
-
-    const handleDeleteList = async (listId) => {
-        if (!canEdit) return;
-        if (!window.confirm('Delete this list and all cards inside it?'))
-            return;
-        await axios.delete(`${apiBase}/lists/${listId}`);
-        setLists((prev) => prev.filter((l) => l.id !== listId));
-    };
-
-    const handleAddCard = async (e, listId) => {
-        e.preventDefault();
-        if (!canCreateTask || !newCardTitle.trim()) return;
-        const { data } = await axios.post(`${apiBase}/lists/${listId}/cards`, {
-            title: newCardTitle.trim(),
-        });
+    const upsertCardIntoLists = (updatedCard) => {
         setLists((prev) =>
-            prev.map((l) =>
-                l.id === listId ? { ...l, cards: [...l.cards, data.card] } : l,
-            ),
+            prev.map((l) => {
+                const without = l.cards.filter((c) => c.id !== updatedCard.id);
+                if (l.id === updatedCard.list_id) {
+                    return { ...l, cards: [...without, updatedCard] };
+                }
+                return { ...l, cards: without };
+            }),
         );
-        setNewCardTitle('');
-        setAddingCardListId(null);
     };
 
     const openCreateTaskModal = (preferredListId = null) => {
-        const targetId = preferredListId ?? lists[0]?.id ?? '';
+        const defaultTaskList =
+            lists.find((l) => getListStage(l.title) === 'task') ?? lists[0];
+        const targetId = preferredListId ?? defaultTaskList?.id ?? '';
         setTaskListId(targetId);
         setTaskTitle('');
         setTaskDescription('');
@@ -263,18 +287,16 @@ export default function WorkspaceBoard({
                     priority: taskPriority,
                     due_date: taskDueDate || null,
                     labels: taskLabels,
-                    assignee_ids: taskAssigneeIds,
+                    assignee_ids: canManageTasks ? taskAssigneeIds : [],
                     checklists: finalChecklists,
                 },
             );
-            const numericListId = Number(taskListId);
-            setLists((prev) =>
-                prev.map((l) =>
-                    l.id === numericListId
-                        ? { ...l, cards: [...l.cards, data.card] }
-                        : l,
-                ),
-            );
+            const created = data.card;
+            if (created.approval_status === 'pending_approval') {
+                setPendingTasks((prev) => [created, ...prev]);
+            } else {
+                upsertCardIntoLists(created);
+            }
             setCreateTaskOpen(false);
         } catch (err) {
             setTaskError(
@@ -282,6 +304,92 @@ export default function WorkspaceBoard({
             );
         } finally {
             setTaskSubmitting(false);
+        }
+    };
+
+    const handleApproveProposal = async (card) => {
+        if (workflowBusyId) return;
+        setWorkflowBusyId(card.id);
+        try {
+            const { data } = await axios.post(
+                `${apiBase}/cards/${card.id}/approve`,
+            );
+            setPendingTasks((prev) => prev.filter((c) => c.id !== card.id));
+            upsertCardIntoLists(data.card);
+        } finally {
+            setWorkflowBusyId(null);
+        }
+    };
+
+    const handleRejectProposal = async (card) => {
+        if (workflowBusyId) return;
+        setWorkflowBusyId(card.id);
+        try {
+            await axios.post(`${apiBase}/cards/${card.id}/reject`);
+            setPendingTasks((prev) => prev.filter((c) => c.id !== card.id));
+        } finally {
+            setWorkflowBusyId(null);
+        }
+    };
+
+    const handleQuickGrab = async (e, card) => {
+        e.stopPropagation();
+        if (workflowBusyId) return;
+        setWorkflowBusyId(card.id);
+        try {
+            const { data } = await axios.post(`${apiBase}/cards/${card.id}/grab`);
+            upsertCardIntoLists(data.card);
+        } finally {
+            setWorkflowBusyId(null);
+        }
+    };
+
+    const handleQuickSubmitReview = async (e, card) => {
+        e.stopPropagation();
+        if (workflowBusyId) return;
+        setWorkflowBusyId(card.id);
+        try {
+            const { data } = await axios.post(
+                `${apiBase}/cards/${card.id}/submit-review`,
+            );
+            upsertCardIntoLists(data.card);
+        } finally {
+            setWorkflowBusyId(null);
+        }
+    };
+
+    const handleQuickApproveDone = async (e, card) => {
+        e.stopPropagation();
+        if (workflowBusyId) return;
+        setWorkflowBusyId(card.id);
+        try {
+            const { data } = await axios.post(
+                `${apiBase}/cards/${card.id}/review`,
+                { decision: 'approve' },
+            );
+            upsertCardIntoLists(data.card);
+        } finally {
+            setWorkflowBusyId(null);
+        }
+    };
+
+    const handleSubmitRevisionReturn = async (e) => {
+        e.preventDefault();
+        if (!revisionTarget || workflowBusyId) return;
+        setWorkflowBusyId(revisionTarget.id);
+        try {
+            const { data } = await axios.post(
+                `${apiBase}/cards/${revisionTarget.id}/review`,
+                {
+                    decision: 'revision',
+                    revision_note: revisionReason.trim() || null,
+                },
+            );
+            upsertCardIntoLists(data.card);
+            setRevisionTarget(null);
+            setRevisionReason('');
+        } finally {
+            setWorkflowBusyId(null);
         }
     };
 
@@ -307,66 +415,48 @@ export default function WorkspaceBoard({
     };
 
     // Card Drag & Drop
-    const onCardDragStart = (e, card, sourceListId) => {
-        if (!canEdit) return;
+    const onCardDragStart = (e, card, sourceListId, listStage) => {
+        if (!canDragCard(card, listStage)) return;
         e.stopPropagation();
         setDragCard({ card, sourceListId });
         e.dataTransfer.effectAllowed = 'move';
     };
 
-    const onListDragOver = (e, targetListId) => {
-        if (!canEdit) return;
+    const onListDragOver = (e, targetList) => {
+        if (!canEdit || !dragCard) return;
+        const targetStage = getListStage(targetList.title);
+        if (isMember && targetStage === 'done') return;
         e.preventDefault();
-        if (dragCard && dragOverListId !== targetListId) {
-            setDragOverListId(targetListId);
+        if (dragOverListId !== targetList.id) {
+            setDragOverListId(targetList.id);
         }
     };
 
-    const onListDrop = async (e, targetListId, targetIndex = null) => {
-        if (!canEdit) return;
+    const onListDrop = async (e, targetList, targetIndex = null) => {
+        if (!canEdit || !dragCard) return;
         e.preventDefault();
         e.stopPropagation();
 
-        // List horizontal reorder
-        if (dragListId && dragListId !== targetListId && !dragCard) {
-            const nextLists = [...lists];
-            const fromIdx = nextLists.findIndex((l) => l.id === dragListId);
-            const toIdx = nextLists.findIndex((l) => l.id === targetListId);
-            if (fromIdx !== -1 && toIdx !== -1) {
-                const [moved] = nextLists.splice(fromIdx, 1);
-                nextLists.splice(toIdx, 0, moved);
-                setLists(nextLists);
-                await axios.post(`${apiBase}/lists/reorder`, {
-                    list_ids: nextLists.map((l) => l.id),
-                });
-            }
-            setDragListId(null);
-            return;
-        }
-
-        // Card move across or within lists
-        if (!dragCard) return;
-        const { card, sourceListId } = dragCard;
-
-        const targetList = lists.find((l) => l.id === targetListId);
-        if (!targetList) {
+        const targetStage = getListStage(targetList.title);
+        if (isMember && targetStage === 'done') {
             setDragCard(null);
             setDragOverListId(null);
             return;
         }
 
+        const { card, sourceListId } = dragCard;
         const insertPosition =
             targetIndex !== null ? targetIndex : targetList.cards.length;
 
         // Optimistic update
         setLists((prev) =>
             prev.map((l) => {
-                if (l.id === sourceListId && l.id === targetListId) {
+                if (l.id === sourceListId && l.id === targetList.id) {
                     const remaining = l.cards.filter((c) => c.id !== card.id);
                     const bounded = Math.min(insertPosition, remaining.length);
                     remaining.splice(bounded, 0, {
                         ...card,
-                        list_id: targetListId,
+                        list_id: targetList.id,
                     });
                     return { ...l, cards: remaining };
                 }
@@ -376,12 +466,12 @@ export default function WorkspaceBoard({
                         cards: l.cards.filter((c) => c.id !== card.id),
                     };
                 }
-                if (l.id === targetListId) {
+                if (l.id === targetList.id) {
                     const nextCards = [...l.cards];
                     const bounded = Math.min(insertPosition, nextCards.length);
                     nextCards.splice(bounded, 0, {
                         ...card,
-                        list_id: targetListId,
+                        list_id: targetList.id,
                     });
                     return { ...l, cards: nextCards };
                 }
@@ -393,10 +483,16 @@ export default function WorkspaceBoard({
         setDragOverListId(null);
 
         try {
-            await axios.post(`${apiBase}/cards/${card.id}/move`, {
-                target_list_id: targetListId,
-                position: insertPosition,
-            });
+            const { data } = await axios.post(
+                `${apiBase}/cards/${card.id}/move`,
+                {
+                    target_list_id: targetList.id,
+                    position: insertPosition,
+                },
+            );
+            if (data?.card) {
+                upsertCardIntoLists(data.card);
+            }
         } catch {
             router.reload({ only: ['lists'] });
         }
@@ -421,6 +517,12 @@ export default function WorkspaceBoard({
     const handleToggleStar = () => {
         router.patch(`${apiBase}/star`, {}, { preserveScroll: true });
     };
+
+    const activeCardListStage = activeCard
+        ? getListStage(
+              lists.find((l) => l.id === activeCard.list_id)?.title || '',
+          )
+        : 'task';
 
     return (
         <div className="flex min-h-screen flex-col bg-[#09090b] text-white">
@@ -495,7 +597,9 @@ export default function WorkspaceBoard({
                                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#FBBF24] px-3.5 py-1.5 text-xs font-bold text-black transition hover:bg-[#FCD34D]"
                                 >
                                     <Plus className="h-3.5 w-3.5" />
-                                    New Task
+                                    {canManageTasks
+                                        ? 'New Task'
+                                        : 'Propose Task'}
                                 </button>
                             ) : null}
 
@@ -556,7 +660,7 @@ export default function WorkspaceBoard({
                                 type="text"
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search cards..."
+                                placeholder="Search tasks..."
                                 className="w-full rounded-lg border border-white/10 bg-black/40 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
                             />
                         </div>
@@ -609,336 +713,483 @@ export default function WorkspaceBoard({
                 </div>
             </header>
 
-            {/* Full-Viewport Standalone Kanban Canvas */}
-            <main className="flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6">
-                    {lists.map((list) => {
-                        const visibleCards = list.cards.filter(matchesFilters);
-                        const isDropTarget = dragOverListId === list.id;
-
-                        return (
+            {/* Pending Task Approvals Strip (Member Proposals awaiting Team Leader / Super Admin) */}
+            {pendingTasks.length > 0 ? (
+                <section className="border-b border-amber-400/20 bg-amber-500/[0.06] px-4 py-3 sm:px-6">
+                    <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                        <Clock className="h-4 w-4" />
+                        Pending Task Approvals ({pendingTasks.length})
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {pendingTasks.map((card) => (
                             <div
-                                key={list.id}
-                                draggable={canEdit}
-                                onDragStart={() => {
-                                    if (canEdit && !dragCard)
-                                        setDragListId(list.id);
-                                }}
-                                onDragOver={(e) => onListDragOver(e, list.id)}
-                                onDragLeave={() => {
-                                    if (dragOverListId === list.id)
-                                        setDragOverListId(null);
-                                }}
-                                onDrop={(e) => onListDrop(e, list.id)}
-                                className={`flex w-72 shrink-0 flex-col rounded-2xl border bg-[#121216] p-3 transition ${
-                                    isDropTarget
-                                        ? 'border-[#FBBF24] ring-1 ring-[#FBBF24]/50'
-                                        : 'border-white/10'
-                                }`}
+                                key={card.id}
+                                className="flex flex-col justify-between gap-2.5 rounded-xl border border-amber-400/30 bg-[#141418] p-3"
                             >
-                                {/* List Header */}
-                                <div className="mb-3 flex items-center justify-between gap-2 px-1">
-                                    <div className="flex min-w-0 items-center gap-1.5">
-                                        {canEdit ? (
-                                            <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-zinc-600" />
-                                        ) : null}
-                                        <h3 className="truncate text-sm font-bold text-white">
-                                            {list.title}
-                                        </h3>
-                                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
-                                            {visibleCards.length}
+                                <div>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="truncate text-sm font-bold text-white">
+                                            {card.title}
+                                        </span>
+                                        <span className="shrink-0 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                                            For Approval
                                         </span>
                                     </div>
-                                    {canEdit ? (
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                handleDeleteList(list.id)
-                                            }
-                                            className="rounded-lg p-1 text-zinc-500 transition hover:bg-white/5 hover:text-rose-400"
-                                            title="Delete list"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
+                                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                                        Proposed by{' '}
+                                        <strong className="text-zinc-200">
+                                            {card.creator_name}
+                                        </strong>
+                                        {(card.checklists ?? []).length > 0
+                                            ? ` · ${card.checklists.length} checklist item(s)`
+                                            : ''}
+                                    </p>
+                                    {card.description ? (
+                                        <p className="mt-1 line-clamp-2 text-xs text-zinc-300">
+                                            {card.description}
+                                        </p>
                                     ) : null}
                                 </div>
 
-                                {/* Cards */}
-                                <div className="space-y-2.5">
-                                    {visibleCards.map((card, cardIdx) => {
-                                        const priorityInfo =
-                                            PRIORITY_STYLES[card.priority] ??
-                                            PRIORITY_STYLES.medium;
-                                        const totalChecks = (
-                                            card.checklists ?? []
-                                        ).length;
-                                        const doneChecks = (
-                                            card.checklists ?? []
-                                        ).filter((c) => c.is_completed).length;
-                                        const isOverdue =
-                                            card.due_date &&
-                                            new Date(card.due_date) <
-                                                new Date();
+                                {canApproveProposals ? (
+                                    <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-2">
+                                        <button
+                                            type="button"
+                                            disabled={
+                                                workflowBusyId === card.id
+                                            }
+                                            onClick={() =>
+                                                handleRejectProposal(card)
+                                            }
+                                            className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                                        >
+                                            Decline
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={
+                                                workflowBusyId === card.id
+                                            }
+                                            onClick={() =>
+                                                handleApproveProposal(card)
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-[11px] font-bold text-black hover:bg-emerald-400 disabled:opacity-50"
+                                        >
+                                            <CheckCircle2 className="h-3 w-3" />
+                                            Approve → Task
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <p className="border-t border-white/10 pt-2 text-[11px] text-amber-200/80">
+                                        Waiting for Team Leader or Super Admin
+                                        approval...
+                                    </p>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            ) : null}
 
-                                        return (
-                                            <div
-                                                key={card.id}
-                                                draggable={canEdit}
-                                                onDragStart={(e) =>
-                                                    onCardDragStart(
-                                                        e,
-                                                        card,
-                                                        list.id,
-                                                    )
-                                                }
-                                                onDragEnd={() => {
-                                                    setDragCard(null);
-                                                    setDragOverListId(null);
-                                                }}
-                                                onDrop={(e) =>
-                                                    onListDrop(
-                                                        e,
-                                                        list.id,
-                                                        cardIdx,
-                                                    )
-                                                }
-                                                onClick={() =>
-                                                    setActiveCard(card)
-                                                }
-                                                className="group cursor-pointer rounded-xl border border-white/10 bg-[#1a1a20] p-3 transition hover:border-[#FBBF24]/50 hover:bg-[#1f1f27]"
-                                            >
-                                                {/* Labels & Priority */}
-                                                <div className="mb-2 flex flex-wrap items-center gap-1">
-                                                    <span
-                                                        className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${priorityInfo.badge}`}
-                                                    >
-                                                        {priorityInfo.label}
+            {/* Full-Viewport Standalone Kanban Canvas (Fixed Workflow Columns, No Add Another List) */}
+            <main className="flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6">
+                {lists.map((list) => {
+                    const listStage = getListStage(list.title);
+                    const visibleCards = list.cards.filter(matchesFilters);
+                    const isDropTarget = dragOverListId === list.id;
+
+                    return (
+                        <div
+                            key={list.id}
+                            onDragOver={(e) => onListDragOver(e, list)}
+                            onDragLeave={() => {
+                                if (dragOverListId === list.id)
+                                    setDragOverListId(null);
+                            }}
+                            onDrop={(e) => onListDrop(e, list)}
+                            className={`flex w-72 shrink-0 flex-col rounded-2xl border bg-[#121216] p-3 transition ${
+                                isDropTarget
+                                    ? 'border-[#FBBF24] ring-1 ring-[#FBBF24]/50'
+                                    : 'border-white/10'
+                            }`}
+                        >
+                            {/* List Header */}
+                            <div className="mb-3 flex items-center justify-between gap-2 px-1">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                    <h3 className="truncate text-sm font-bold text-white">
+                                        {list.title}
+                                    </h3>
+                                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
+                                        {visibleCards.length}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Cards */}
+                            <div className="space-y-2.5">
+                                {visibleCards.map((card, cardIdx) => {
+                                    const priorityInfo =
+                                        PRIORITY_STYLES[card.priority] ??
+                                        PRIORITY_STYLES.medium;
+                                    const totalChecks = (card.checklists ?? [])
+                                        .length;
+                                    const doneChecks = (
+                                        card.checklists ?? []
+                                    ).filter((c) => c.is_completed).length;
+                                    const isOverdue =
+                                        listStage !== 'done' &&
+                                        card.due_date &&
+                                        new Date(card.due_date) < new Date();
+                                    const assignedToMe = isAssignedToMe(card);
+                                    const draggable = canDragCard(
+                                        card,
+                                        listStage,
+                                    );
+
+                                    return (
+                                        <div
+                                            key={card.id}
+                                            draggable={draggable}
+                                            onDragStart={(e) =>
+                                                onCardDragStart(
+                                                    e,
+                                                    card,
+                                                    list.id,
+                                                    listStage,
+                                                )
+                                            }
+                                            onDragEnd={() => {
+                                                setDragCard(null);
+                                                setDragOverListId(null);
+                                            }}
+                                            onDrop={(e) =>
+                                                onListDrop(e, list, cardIdx)
+                                            }
+                                            onClick={() => setActiveCard(card)}
+                                            className="group cursor-pointer rounded-xl border border-white/10 bg-[#1a1a20] p-3 transition hover:border-[#FBBF24]/50 hover:bg-[#1f1f27]"
+                                        >
+                                            {/* Labels & Priority */}
+                                            <div className="mb-2 flex flex-wrap items-center gap-1">
+                                                <span
+                                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${priorityInfo.badge}`}
+                                                >
+                                                    {priorityInfo.label}
+                                                </span>
+                                                {(card.labels ?? []).map(
+                                                    (lbl) => (
+                                                        <span
+                                                            key={lbl.name}
+                                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${LABEL_COLOR_CLASSES[lbl.color] ?? 'border-white/15 bg-white/10 text-zinc-300'}`}
+                                                        >
+                                                            {lbl.name}
+                                                        </span>
+                                                    ),
+                                                )}
+                                            </div>
+
+                                            <p className="text-sm font-semibold text-white group-hover:text-[#FBBF24]">
+                                                {card.title}
+                                            </p>
+
+                                            {/* Revision Note Preview */}
+                                            {card.revision_note &&
+                                            listStage === 'revision' ? (
+                                                <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-[10px] text-rose-200">
+                                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                                                    <span className="line-clamp-2">
+                                                        {card.revision_note}
                                                     </span>
-                                                    {(card.labels ?? []).map(
-                                                        (lbl) => (
-                                                            <span
-                                                                key={lbl.name}
-                                                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${LABEL_COLOR_CLASSES[lbl.color] ?? 'border-white/15 bg-white/10 text-zinc-300'}`}
-                                                            >
-                                                                {lbl.name}
-                                                            </span>
-                                                        ),
-                                                    )}
+                                                </div>
+                                            ) : null}
+
+                                            {/* Card Footer Metadata */}
+                                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                                                    {card.due_date ? (
+                                                        <span
+                                                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                                                                isOverdue
+                                                                    ? 'bg-rose-500/20 text-rose-300'
+                                                                    : 'bg-white/5 text-zinc-300'
+                                                            }`}
+                                                        >
+                                                            <Calendar className="h-3 w-3" />
+                                                            {card.due_date}
+                                                        </span>
+                                                    ) : null}
+                                                    {totalChecks > 0 ? (
+                                                        <span
+                                                            className={`inline-flex items-center gap-1 ${
+                                                                doneChecks ===
+                                                                totalChecks
+                                                                    ? 'text-emerald-400'
+                                                                    : ''
+                                                            }`}
+                                                        >
+                                                            <CheckSquare className="h-3 w-3" />
+                                                            {doneChecks}/
+                                                            {totalChecks}
+                                                        </span>
+                                                    ) : null}
+                                                    {(card.comments ?? [])
+                                                        .length > 0 ? (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <MessageSquare className="h-3 w-3" />
+                                                            {
+                                                                card.comments
+                                                                    .length
+                                                            }
+                                                        </span>
+                                                    ) : null}
                                                 </div>
 
-                                                <p className="text-sm font-semibold text-white group-hover:text-[#FBBF24]">
-                                                    {card.title}
-                                                </p>
-
-                                                {/* Card Footer Metadata */}
-                                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                                                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
-                                                        {card.due_date ? (
-                                                            <span
-                                                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
-                                                                    isOverdue
-                                                                        ? 'bg-rose-500/20 text-rose-300'
-                                                                        : 'bg-white/5 text-zinc-300'
-                                                                }`}
-                                                            >
-                                                                <Calendar className="h-3 w-3" />
-                                                                {card.due_date}
-                                                            </span>
-                                                        ) : null}
-                                                        {totalChecks > 0 ? (
-                                                            <span
-                                                                className={`inline-flex items-center gap-1 ${
-                                                                    doneChecks ===
-                                                                    totalChecks
-                                                                        ? 'text-emerald-400'
-                                                                        : ''
-                                                                }`}
-                                                            >
-                                                                <CheckSquare className="h-3 w-3" />
-                                                                {doneChecks}/
-                                                                {totalChecks}
-                                                            </span>
-                                                        ) : null}
-                                                        {(card.comments ?? [])
-                                                            .length > 0 ? (
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <MessageSquare className="h-3 w-3" />
-                                                                {
-                                                                    card
-                                                                        .comments
-                                                                        .length
-                                                                }
+                                                {/* Multiple Assignees */}
+                                                {(card.assignee_ids ?? [])
+                                                    .length > 0 ? (
+                                                    <div className="flex -space-x-1.5">
+                                                        {card.assignee_ids
+                                                            .slice(0, 4)
+                                                            .map((id) => {
+                                                                const m =
+                                                                    memberById[
+                                                                        id
+                                                                    ];
+                                                                if (!m)
+                                                                    return null;
+                                                                return (
+                                                                    <span
+                                                                        key={id}
+                                                                        title={`${m.name} (${m.team_role})`}
+                                                                        className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1a1a20] bg-[#FBBF24]/20 text-[9px] font-bold text-[#FBBF24]"
+                                                                    >
+                                                                        {getInitials(
+                                                                            m.name,
+                                                                        )}
+                                                                    </span>
+                                                                );
+                                                            })}
+                                                        {card.assignee_ids
+                                                            .length > 4 ? (
+                                                            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1a1a20] bg-white/10 text-[9px] font-bold text-white">
+                                                                +
+                                                                {card
+                                                                    .assignee_ids
+                                                                    .length - 4}
                                                             </span>
                                                         ) : null}
                                                     </div>
-
-                                                    {/* Assignees */}
-                                                    {(card.assignee_ids ?? [])
-                                                        .length > 0 ? (
-                                                        <div className="flex -space-x-1.5">
-                                                            {card.assignee_ids
-                                                                .slice(0, 3)
-                                                                .map((id) => {
-                                                                    const m =
-                                                                        memberById[
-                                                                            id
-                                                                        ];
-                                                                    if (!m)
-                                                                        return null;
-                                                                    return (
-                                                                        <span
-                                                                            key={
-                                                                                id
-                                                                            }
-                                                                            title={`${m.name} (${m.team_role})`}
-                                                                            className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1a1a20] bg-[#FBBF24]/20 text-[9px] font-bold text-[#FBBF24]"
-                                                                        >
-                                                                            {getInitials(
-                                                                                m.name,
-                                                                            )}
-                                                                        </span>
-                                                                    );
-                                                                })}
-                                                        </div>
-                                                    ) : null}
-                                                </div>
+                                                ) : null}
                                             </div>
-                                        );
-                                    })}
-                                </div>
 
-                                {/* Add Task Footer */}
-                                {canEdit ? (
-                                    <div className="mt-3">
-                                        {addingCardListId === list.id ? (
-                                            <form
-                                                onSubmit={(e) =>
-                                                    handleAddCard(e, list.id)
-                                                }
-                                                className="space-y-2"
-                                            >
-                                                <textarea
-                                                    autoFocus
-                                                    rows={2}
-                                                    value={newCardTitle}
-                                                    onChange={(e) =>
-                                                        setNewCardTitle(
-                                                            e.target.value,
+                                            {/* Quick Workflow Action Buttons */}
+                                            {isMember &&
+                                            listStage === 'task' &&
+                                            !assignedToMe ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={
+                                                        workflowBusyId ===
+                                                        card.id
+                                                    }
+                                                    onClick={(e) =>
+                                                        handleQuickGrab(e, card)
+                                                    }
+                                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FBBF24]/40 bg-[#FBBF24]/15 py-1.5 text-[11px] font-bold text-[#FBBF24] transition hover:bg-[#FBBF24] hover:text-black disabled:opacity-50"
+                                                >
+                                                    <Hand className="h-3 w-3" />
+                                                    Grab Task
+                                                </button>
+                                            ) : null}
+
+                                            {isMember &&
+                                            ((listStage === 'task' &&
+                                                assignedToMe) ||
+                                                (listStage === 'revision' &&
+                                                    assignedToMe)) ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={
+                                                        workflowBusyId ===
+                                                        card.id
+                                                    }
+                                                    onClick={(e) =>
+                                                        handleQuickGrab(e, card)
+                                                    }
+                                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 py-1.5 text-[11px] font-bold text-sky-300 transition hover:bg-sky-500 hover:text-black disabled:opacity-50"
+                                                >
+                                                    <Hand className="h-3 w-3" />
+                                                    {listStage === 'revision'
+                                                        ? 'Resume Work'
+                                                        : 'Start Task'}
+                                                </button>
+                                            ) : null}
+
+                                            {isMember &&
+                                            listStage === 'in_progress' &&
+                                            assignedToMe ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={
+                                                        workflowBusyId ===
+                                                        card.id
+                                                    }
+                                                    onClick={(e) =>
+                                                        handleQuickSubmitReview(
+                                                            e,
+                                                            card,
                                                         )
                                                     }
-                                                    placeholder="Enter task title..."
-                                                    className="w-full rounded-xl border border-[#FBBF24]/60 bg-[#1a1a20] p-2.5 text-xs text-white placeholder:text-zinc-500 outline-none"
-                                                />
-                                                <div className="flex items-center gap-1.5">
+                                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 py-1.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black disabled:opacity-50"
+                                                >
+                                                    <CheckCircle2 className="h-3 w-3" />
+                                                    Submit for Checking
+                                                </button>
+                                            ) : null}
+
+                                            {canReviewTasks &&
+                                            listStage === 'in_review' ? (
+                                                <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                                                     <button
-                                                        type="submit"
-                                                        className="rounded-lg bg-[#FBBF24] px-3 py-1.5 text-xs font-bold text-black hover:bg-[#FCD34D]"
+                                                        type="button"
+                                                        disabled={
+                                                            workflowBusyId ===
+                                                            card.id
+                                                        }
+                                                        onClick={(e) =>
+                                                            handleQuickApproveDone(
+                                                                e,
+                                                                card,
+                                                            )
+                                                        }
+                                                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1.5 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black disabled:opacity-50"
                                                     >
-                                                        Add Task
+                                                        <CheckCircle2 className="h-3 w-3" />
+                                                        Mark Done
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            setAddingCardListId(
-                                                                null,
+                                                        disabled={
+                                                            workflowBusyId ===
+                                                            card.id
+                                                        }
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setRevisionTarget(
+                                                                card,
                                                             );
-                                                            setNewCardTitle('');
+                                                            setRevisionReason(
+                                                                '',
+                                                            );
                                                         }}
-                                                        className="rounded-lg p-1.5 text-zinc-400 hover:text-white"
+                                                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-rose-500/15 px-2 py-1.5 text-[10px] font-bold text-rose-300 transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
                                                     >
-                                                        <X className="h-4 w-4" />
+                                                        <RotateCcw className="h-3 w-3" />
+                                                        Revision
                                                     </button>
                                                 </div>
-                                            </form>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setAddingCardListId(
-                                                        list.id,
-                                                    );
-                                                    setNewCardTitle('');
-                                                }}
-                                                className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-white/5 hover:text-white"
-                                            >
-                                                <Plus className="h-4 w-4" />
-                                                Add a task
-                                            </button>
-                                        )}
-                                    </div>
-                                ) : canCreateTask ? (
-                                    <div className="mt-3">
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                openCreateTaskModal(list.id)
-                                            }
-                                            className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-[#FBBF24]/10 hover:text-[#FBBF24]"
-                                        >
-                                            <Plus className="h-4 w-4" />
-                                            Create task here
-                                        </button>
-                                    </div>
-                                ) : null}
+                                            ) : null}
+                                        </div>
+                                    );
+                                })}
                             </div>
-                        );
-                    })}
 
-                    {/* Add Another List Column */}
-                    {canEdit ? (
-                        <div className="w-72 shrink-0">
-                            {addingList ? (
-                                <form
-                                    onSubmit={handleAddList}
-                                    className="space-y-2 rounded-2xl border border-[#FBBF24]/40 bg-[#121216] p-3"
-                                >
-                                    <input
-                                        autoFocus
-                                        type="text"
-                                        value={newListTitle}
-                                        onChange={(e) =>
-                                            setNewListTitle(e.target.value)
+                            {/* Column Footer Action (Create Task on Task/Revision for Managers, Propose Task on Task for Members) */}
+                            {canManageTasks &&
+                            (listStage === 'task' ||
+                                listStage === 'revision') ? (
+                                <div className="mt-3">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            openCreateTaskModal(list.id)
                                         }
-                                        placeholder="Enter list title..."
-                                        className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-sm text-white outline-none focus:border-[#FBBF24]"
-                                    />
-                                    <div className="flex items-center gap-1.5">
-                                        <button
-                                            type="submit"
-                                            className="rounded-lg bg-[#FBBF24] px-3.5 py-1.5 text-xs font-bold text-black hover:bg-[#FCD34D]"
-                                        >
-                                            Add List
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setAddingList(false);
-                                                setNewListTitle('');
-                                            }}
-                                            className="rounded-lg p-1.5 text-zinc-400 hover:text-white"
-                                        >
-                                            <X className="h-4 w-4" />
-                                        </button>
-                                    </div>
-                                </form>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => setAddingList(true)}
-                                    className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-3 text-sm font-semibold text-zinc-300 transition hover:border-[#FBBF24]/50 hover:bg-[#FBBF24]/5 hover:text-[#FBBF24]"
-                                >
-                                    <Plus className="h-4 w-4" />
-                                    Add another list
-                                </button>
-                            )}
+                                        className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-[#FBBF24]/10 hover:text-[#FBBF24]"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        Add task
+                                    </button>
+                                </div>
+                            ) : canProposeTask && listStage === 'task' ? (
+                                <div className="mt-3">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            openCreateTaskModal(list.id)
+                                        }
+                                        className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-amber-500/10 hover:text-amber-300"
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        Propose task (For Approval)
+                                    </button>
+                                </div>
+                            ) : null}
                         </div>
-                    ) : null}
+                    );
+                })}
             </main>
 
-            {/* Create Task Modal (Super Admin & Editors) */}
+            {/* Quick Return for Revision Modal (Team Leader) */}
+            <BaseModal
+                isOpen={Boolean(revisionTarget)}
+                onClose={() => setRevisionTarget(null)}
+                title={`Return to Backlog / Revision`}
+                maxWidth="max-w-md"
+                footer={
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setRevisionTarget(null)}
+                            className="rounded-lg border border-white/10 bg-[#27272a] px-4 py-2 text-xs font-semibold text-white"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleSubmitRevisionReturn}
+                            disabled={workflowBusyId === revisionTarget?.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-4 py-2 text-xs font-bold text-white hover:bg-rose-400 disabled:opacity-50"
+                        >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Send to Backlog / Revision
+                        </button>
+                    </div>
+                }
+            >
+                <form
+                    onSubmit={handleSubmitRevisionReturn}
+                    className="space-y-3"
+                >
+                    <p className="text-xs text-zinc-300">
+                        Returning{' '}
+                        <strong className="text-white">
+                            {revisionTarget?.title}
+                        </strong>{' '}
+                        back to <strong>Backlog / Revision</strong>.
+                    </p>
+                    <div>
+                        <label className="mb-1 block text-xs font-semibold text-zinc-400">
+                            Revision Notes (Optional)
+                        </label>
+                        <textarea
+                            rows={3}
+                            value={revisionReason}
+                            onChange={(e) => setRevisionReason(e.target.value)}
+                            placeholder="Explain what needs to be revised or fixed..."
+                            className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-rose-400"
+                        />
+                    </div>
+                </form>
+            </BaseModal>
+
+            {/* Create / Propose Task Modal */}
             <BaseModal
                 isOpen={createTaskOpen}
                 onClose={() => setCreateTaskOpen(false)}
-                title={`Create Task — ${board.title}`}
+                title={
+                    canManageTasks
+                        ? `Create Task — ${board.title}`
+                        : `Propose Task (For Approval) — ${board.title}`
+                }
                 maxWidth="max-w-2xl"
                 footer={
                     <div className="flex justify-end gap-2">
@@ -960,16 +1211,35 @@ export default function WorkspaceBoard({
                             className="inline-flex items-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 py-2 text-xs font-bold text-black hover:bg-[#FCD34D] disabled:opacity-50"
                         >
                             <Plus className="h-3.5 w-3.5" />
-                            {taskSubmitting ? 'Creating...' : 'Create Task'}
+                            {taskSubmitting
+                                ? 'Submitting...'
+                                : canManageTasks
+                                  ? 'Create Task'
+                                  : 'Submit for Approval'}
                         </button>
                     </div>
                 }
             >
                 <form
                     onSubmit={handleCreateTaskSubmit}
-                    className="grid gap-5 lg:grid-cols-3"
+                    className={`grid gap-5 ${canManageTasks ? 'lg:grid-cols-3' : ''}`}
                 >
-                    <div className="space-y-4 lg:col-span-2">
+                    <div
+                        className={`space-y-4 ${canManageTasks ? 'lg:col-span-2' : ''}`}
+                    >
+                        {!canManageTasks ? (
+                            <div className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#FBBF24]" />
+                                <span>
+                                    Member-created tasks require{' '}
+                                    <strong>Team Leader</strong> or{' '}
+                                    <strong>Super Admin</strong> approval before
+                                    appearing in the <strong>Task</strong>{' '}
+                                    column.
+                                </span>
+                            </div>
+                        ) : null}
+
                         {taskError ? (
                             <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                                 {taskError}
@@ -1070,25 +1340,29 @@ export default function WorkspaceBoard({
                             </div>
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-3">
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                    List
-                                </label>
-                                <select
-                                    value={taskListId}
-                                    onChange={(e) =>
-                                        setTaskListId(e.target.value)
-                                    }
-                                    className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
-                                >
-                                    {lists.map((l) => (
-                                        <option key={l.id} value={l.id}>
-                                            {l.title}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
+                        <div
+                            className={`grid gap-3 ${canManageTasks ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+                        >
+                            {canManageTasks ? (
+                                <div>
+                                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                        Column
+                                    </label>
+                                    <select
+                                        value={taskListId}
+                                        onChange={(e) =>
+                                            setTaskListId(e.target.value)
+                                        }
+                                        className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
+                                    >
+                                        {lists.map((l) => (
+                                            <option key={l.id} value={l.id}>
+                                                {l.title}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            ) : null}
 
                             <div>
                                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -1158,64 +1432,69 @@ export default function WorkspaceBoard({
                         </div>
                     </div>
 
-                    {/* Assignees (Department Team Leader & Members Only — Never Super Admin) */}
-                    <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                        <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                            <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
-                            Assignees
-                        </label>
-                        <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                            {assignableMembers.length === 0 ? (
-                                <p className="text-xs text-zinc-500">
-                                    No assignable team members yet. Assign a
-                                    Team Leader and department members first.
-                                </p>
-                            ) : (
-                                assignableMembers.map((m) => {
-                                    const assigned = taskAssigneeIds.includes(
-                                        m.admin_user_id,
-                                    );
-                                    return (
-                                        <button
-                                            key={m.admin_user_id}
-                                            type="button"
-                                            onClick={() =>
-                                                toggleTaskAssignee(
-                                                    m.admin_user_id,
-                                                )
-                                            }
-                                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
-                                                assigned
-                                                    ? 'border-[#FBBF24]/60 bg-[#FBBF24]/10'
-                                                    : 'border-white/5 bg-black/25 hover:border-white/15'
-                                            }`}
-                                        >
-                                            <div className="flex min-w-0 items-center gap-2">
-                                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-white">
-                                                    {getInitials(m.name)}
-                                                </span>
-                                                <div className="min-w-0">
-                                                    <p className="truncate text-xs font-semibold text-white">
-                                                        {m.name}
-                                                    </p>
-                                                    <span
-                                                        className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${getTitleBadgeClass(m.team_role, workspace?.titles)}`}
-                                                    >
-                                                        {m.team_role}
+                    {/* Multiple Assignees Selector (Super Admin & Team Leader) */}
+                    {canManageTasks ? (
+                        <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
+                            <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
+                                Assignees ({taskAssigneeIds.length})
+                            </label>
+                            <p className="mb-2 text-[10px] text-zinc-500">
+                                Click multiple members to assign them together.
+                            </p>
+                            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                                {assignableMembers.length === 0 ? (
+                                    <p className="text-xs text-zinc-500">
+                                        No assignable team members yet.
+                                    </p>
+                                ) : (
+                                    assignableMembers.map((m) => {
+                                        const assigned =
+                                            taskAssigneeIds.includes(
+                                                m.admin_user_id,
+                                            );
+                                        return (
+                                            <button
+                                                key={m.admin_user_id}
+                                                type="button"
+                                                onClick={() =>
+                                                    toggleTaskAssignee(
+                                                        m.admin_user_id,
+                                                    )
+                                                }
+                                                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
+                                                    assigned
+                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/10'
+                                                        : 'border-white/5 bg-black/25 hover:border-white/15'
+                                                }`}
+                                            >
+                                                <div className="flex min-w-0 items-center gap-2">
+                                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-white">
+                                                        {getInitials(m.name)}
                                                     </span>
+                                                    <div className="min-w-0">
+                                                        <p className="truncate text-xs font-semibold text-white">
+                                                            {m.name}
+                                                        </p>
+                                                        <span
+                                                            className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${getTitleBadgeClass(m.team_role, workspace?.titles)}`}
+                                                        >
+                                                            {m.team_role}
+                                                        </span>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            {assigned ? (
-                                                <span className="text-[10px] font-bold text-[#FBBF24]">
-                                                    ✓
-                                                </span>
-                                            ) : null}
-                                        </button>
-                                    );
-                                })
-                            )}
+                                                {assigned ? (
+                                                    <span className="text-[10px] font-bold text-[#FBBF24]">
+                                                        ✓
+                                                    </span>
+                                                ) : null}
+                                            </button>
+                                        );
+                                    })
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    ) : null}
                 </form>
             </BaseModal>
 
@@ -1223,6 +1502,7 @@ export default function WorkspaceBoard({
             <CardDetailModal
                 isOpen={Boolean(activeCard)}
                 card={activeCard}
+                listStage={activeCardListStage}
                 workspaceId={workspace.id}
                 boardId={board.id}
                 apiBase={apiBase}
@@ -1230,9 +1510,12 @@ export default function WorkspaceBoard({
                 workspaceTitles={workspace?.titles || []}
                 canEdit={canEdit}
                 canManageTasks={canManageTasks}
+                canReviewTasks={canReviewTasks}
+                isMember={isMember}
                 currentAdminId={currentAdminId}
                 onClose={() => setActiveCard(null)}
                 onCardUpdated={handleCardUpdated}
+                onCardMoved={upsertCardIntoLists}
                 onCardDeleted={handleCardDeleted}
             />
 
@@ -1282,7 +1565,10 @@ export default function WorkspaceBoard({
                                     }
                                     className="rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs text-white"
                                 >
-                                    {(visibleJobDescriptions.length > 0 ? visibleJobDescriptions : ['Member']).map((r) => (
+                                    {(visibleJobDescriptions.length > 0
+                                        ? visibleJobDescriptions
+                                        : ['Member']
+                                    ).map((r) => (
                                         <option key={r} value={r}>
                                             {r}
                                         </option>
@@ -1530,7 +1816,7 @@ export default function WorkspaceBoard({
                 onClose={() => setDeleteBoardOpen(false)}
                 onConfirm={() => router.delete(apiBase)}
                 title="Delete Project"
-                message={`Delete "${board.title}" and all of its lists and cards?`}
+                message={`Delete "${board.title}" and all of its lists and tasks?`}
             />
         </div>
     );

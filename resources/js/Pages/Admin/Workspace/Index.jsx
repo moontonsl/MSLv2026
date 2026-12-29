@@ -525,7 +525,7 @@ export default function WorkspaceIndex({
                                             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#18181d] px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-[#FBBF24]/50 hover:text-white"
                                         >
                                             <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                            {ws.can_manage_department
+                                            {ws.can_manage_members
                                                 ? `Team & Job Descriptions (${ws.members.length})`
                                                 : `Team (${ws.members.length})`}
                                         </button>
@@ -1030,7 +1030,7 @@ export default function WorkspaceIndex({
                                             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${getTitleBadgeClass(t.name, activeMembersWorkspace.titles)}`}
                                         >
                                             {t.name}
-                                            {activeMembersWorkspace.can_manage_department ? (
+                                            {activeMembersWorkspace.can_manage_members ? (
                                                 <button
                                                     type="button"
                                                     onClick={() =>
@@ -1053,7 +1053,7 @@ export default function WorkspaceIndex({
                                 </p>
                             )}
 
-                            {activeMembersWorkspace.can_manage_department ? (
+                            {activeMembersWorkspace.can_manage_members ? (
                                 !activeMembersWorkspace.has_team_leader ? (
                                     <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
                                         <Lock className="h-4 w-4 shrink-0 text-amber-400" />
@@ -1136,7 +1136,7 @@ export default function WorkspaceIndex({
                                 </span>
                             </div>
 
-                            {activeMembersWorkspace.can_manage_department ? (
+                            {activeMembersWorkspace.can_manage_members ? (
                                 !activeMembersWorkspace.has_team_leader ? (
                                     <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
                                         <Lock className="h-4 w-4 shrink-0 text-amber-400" />
@@ -1329,7 +1329,7 @@ export default function WorkspaceIndex({
                                                     </div>
 
                                                     <div className="flex items-center gap-2">
-                                                        {activeMembersWorkspace.can_manage_department ? (
+                                                        {activeMembersWorkspace.can_manage_members ? (
                                                             <>
                                                                 <select
                                                                     value={

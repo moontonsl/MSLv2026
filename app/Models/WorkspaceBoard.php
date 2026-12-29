@@ -110,9 +110,33 @@ class WorkspaceBoard extends Model
         return $this->effectiveAccessRole($user) !== null;
     }
 
+    public function isTeamLeader(AdminUser $user): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return false;
+        }
+
+        if ($this->effectiveAccessRole($user) === 'owner') {
+            return true;
+        }
+
+        $wsMember = $this->workspace?->membershipFor($user);
+
+        return $wsMember !== null && ($wsMember->is_team_leader || $wsMember->access_role === 'owner');
+    }
+
+    public function isRegularMember(AdminUser $user): bool
+    {
+        if ($user->isSuperAdmin() || $this->isTeamLeader($user)) {
+            return false;
+        }
+
+        return $this->effectiveAccessRole($user) === 'member';
+    }
+
     /**
-     * Task execution / board collaboration (move cards, edit cards, checklists, comments, lists).
-     * Super Admins are view-only for task execution (they create departments, projects, Team Leaders, and tasks only).
+     * Task execution / collaboration (Team Leader + Regular Department Members).
+     * Super Admins cannot grab/execute tasks or mark subtasks done.
      */
     public function canEdit(AdminUser $user): bool
     {
@@ -120,22 +144,50 @@ class WorkspaceBoard extends Model
             return false;
         }
 
-        return in_array($this->effectiveAccessRole($user), ['owner', 'member'], true);
+        return $this->isTeamLeader($user) || $this->isRegularMember($user);
     }
 
     /**
-     * Creating, editing, commenting on, and deleting task cards (plus adding/removing checklist items):
-     * Super Admin + Team Leader + Department Members.
-     * Note: Moving/grabbing cards across columns and marking checklist items complete remain team-only (canEdit).
+     * Full task management (create approved tasks directly, edit title/description/assignees/due date,
+     * add/remove checklist items, delete tasks): Super Admin + Team Leader ONLY.
      */
     public function canManageTasks(AdminUser $user): bool
     {
-        return $user->isSuperAdmin() || $this->canEdit($user);
+        return $user->isSuperAdmin() || $this->isTeamLeader($user);
     }
 
+    /**
+     * Reviewing tasks in "In Review" -> "Done" or returning them to "Backlog / Revision":
+     * Department Team Leader ONLY.
+     */
+    public function canReviewTasks(AdminUser $user): bool
+    {
+        return $this->isTeamLeader($user);
+    }
+
+    /**
+     * Approving or rejecting member-proposed tasks: Super Admin OR Department Team Leader.
+     */
+    public function canApproveTaskProposals(AdminUser $user): bool
+    {
+        return $user->isSuperAdmin() || $this->isTeamLeader($user);
+    }
+
+    /**
+     * Proposing a new task for Team Leader / Super Admin approval: Regular Department Members.
+     */
+    public function canProposeTask(AdminUser $user): bool
+    {
+        return $this->isRegularMember($user);
+    }
+
+    /**
+     * Anyone who can submit the Create Task form (Super Admin & Team Leader create approved tasks;
+     * Regular Members submit tasks for approval).
+     */
     public function canCreateTask(AdminUser $user): bool
     {
-        return $this->canManageTasks($user);
+        return $this->canManageTasks($user) || $this->canProposeTask($user);
     }
 
     public function canManage(AdminUser $user): bool
@@ -144,10 +196,6 @@ class WorkspaceBoard extends Model
             return true;
         }
 
-        if ($this->effectiveAccessRole($user) === 'owner') {
-            return true;
-        }
-
-        return $this->workspace?->canManage($user) ?? false;
+        return $this->isTeamLeader($user);
     }
 }

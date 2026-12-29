@@ -642,6 +642,11 @@ Route::middleware(['auth:admin', 'admin', 'admin.audit'])->group(function () {
         Route::post('/admin/workspaces/{workspace}/boards/{board}/lists/{list}/cards', [WorkspaceKanbanController::class, 'storeCard'])->name('admin.workspaces.cards.store');
         Route::patch('/admin/workspaces/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'updateCard'])->name('admin.workspaces.cards.update');
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/move', [WorkspaceKanbanController::class, 'moveCard'])->name('admin.workspaces.cards.move');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/approve', [WorkspaceKanbanController::class, 'approveCard'])->name('admin.workspaces.cards.approve');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/reject', [WorkspaceKanbanController::class, 'rejectCard'])->name('admin.workspaces.cards.reject');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/grab', [WorkspaceKanbanController::class, 'grabCard'])->name('admin.workspaces.cards.grab');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/submit-review', [WorkspaceKanbanController::class, 'submitReview'])->name('admin.workspaces.cards.submit-review');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/review', [WorkspaceKanbanController::class, 'reviewCard'])->name('admin.workspaces.cards.review');
         Route::delete('/admin/workspaces/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'destroyCard'])->name('admin.workspaces.cards.destroy');
 
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/checklists', [WorkspaceKanbanController::class, 'storeChecklistItem'])->name('admin.workspaces.checklists.store');
@@ -714,10 +719,21 @@ Route::middleware('auth')->group(function () {
 
     // Portal Team Workspace (for assigned Team Leaders & Department Members)
     Route::get('/team-workspace', [PortalWorkspaceController::class, 'index'])->name('portal.workspaces.index');
+    Route::get('/team-workspace/search-users', [WorkspaceController::class, 'searchUsers'])->name('portal.workspaces.search-users');
+    Route::post('/team-workspace/quick-create-user', [WorkspaceController::class, 'quickCreateUser'])->name('portal.workspaces.quick-create-user');
+    Route::post('/team-workspace/{workspace}/titles', [WorkspaceController::class, 'storeTitle'])->name('portal.workspaces.titles.store');
+    Route::delete('/team-workspace/{workspace}/titles/{title}', [WorkspaceController::class, 'destroyTitle'])->name('portal.workspaces.titles.destroy');
+    Route::post('/team-workspace/{workspace}/members', [WorkspaceController::class, 'addMember'])->name('portal.workspaces.members.add');
+    Route::patch('/team-workspace/{workspace}/members/{member}', [WorkspaceController::class, 'updateMember'])->name('portal.workspaces.members.update');
+    Route::delete('/team-workspace/{workspace}/members/{member}', [WorkspaceController::class, 'removeMember'])->name('portal.workspaces.members.remove');
+
     Route::get('/team-workspace/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'show'])->name('portal.workspaces.boards.show');
     Route::put('/team-workspace/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'update'])->name('portal.workspaces.boards.update');
     Route::patch('/team-workspace/{workspace}/boards/{board}/star', [WorkspaceBoardController::class, 'toggleStar'])->name('portal.workspaces.boards.star');
     Route::delete('/team-workspace/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'destroy'])->name('portal.workspaces.boards.destroy');
+    Route::post('/team-workspace/{workspace}/boards/{board}/members', [WorkspaceBoardController::class, 'addMember'])->name('portal.workspaces.boards.members.add');
+    Route::patch('/team-workspace/{workspace}/boards/{board}/members/{member}', [WorkspaceBoardController::class, 'updateMember'])->name('portal.workspaces.boards.members.update');
+    Route::delete('/team-workspace/{workspace}/boards/{board}/members/{member}', [WorkspaceBoardController::class, 'removeMember'])->name('portal.workspaces.boards.members.remove');
 
     Route::post('/team-workspace/{workspace}/boards/{board}/lists', [WorkspaceKanbanController::class, 'storeList'])->name('portal.workspaces.lists.store');
     Route::patch('/team-workspace/{workspace}/boards/{board}/lists/{list}', [WorkspaceKanbanController::class, 'updateList'])->name('portal.workspaces.lists.update');
@@ -727,6 +743,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/team-workspace/{workspace}/boards/{board}/lists/{list}/cards', [WorkspaceKanbanController::class, 'storeCard'])->name('portal.workspaces.cards.store');
     Route::patch('/team-workspace/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'updateCard'])->name('portal.workspaces.cards.update');
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/move', [WorkspaceKanbanController::class, 'moveCard'])->name('portal.workspaces.cards.move');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/approve', [WorkspaceKanbanController::class, 'approveCard'])->name('portal.workspaces.cards.approve');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/reject', [WorkspaceKanbanController::class, 'rejectCard'])->name('portal.workspaces.cards.reject');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/grab', [WorkspaceKanbanController::class, 'grabCard'])->name('portal.workspaces.cards.grab');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/submit-review', [WorkspaceKanbanController::class, 'submitReview'])->name('portal.workspaces.cards.submit-review');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/review', [WorkspaceKanbanController::class, 'reviewCard'])->name('portal.workspaces.cards.review');
     Route::delete('/team-workspace/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'destroyCard'])->name('portal.workspaces.cards.destroy');
 
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/checklists', [WorkspaceKanbanController::class, 'storeChecklistItem'])->name('portal.workspaces.checklists.store');

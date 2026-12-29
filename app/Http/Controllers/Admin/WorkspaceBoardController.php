@@ -37,6 +37,7 @@ class WorkspaceBoardController extends Controller
         ]);
         $board->load([
             'members.adminUser:id,name,email,role',
+            'lists.cards.creator:id,name',
             'lists.cards.checklists',
             'lists.cards.comments.author:id,name,email',
         ]);
@@ -75,39 +76,63 @@ class WorkspaceBoardController extends Controller
             ];
         }
 
-        $lists = $board->lists->map(function (WorkspaceList $list) {
+        $canApproveProposals = $board->canApproveTaskProposals($admin);
+
+        $formatCard = static fn (WorkspaceCard $card): array => [
+            'id' => $card->id,
+            'list_id' => $card->list_id,
+            'board_id' => $card->board_id,
+            'title' => $card->title,
+            'description' => $card->description ?? '',
+            'position' => $card->position,
+            'priority' => $card->priority,
+            'labels' => $card->labels ?? [],
+            'assignee_ids' => $card->assignee_ids ?? [],
+            'due_date' => $card->due_date?->format('Y-m-d'),
+            'cover_color' => $card->cover_color,
+            'approval_status' => $card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED,
+            'revision_note' => $card->revision_note,
+            'created_by' => $card->created_by,
+            'creator_name' => $card->creator?->name ?? 'Unknown',
+            'created_at' => $card->created_at?->toIso8601String(),
+            'checklists' => $card->checklists->map(fn ($item) => [
+                'id' => $item->id,
+                'title' => $item->title,
+                'is_completed' => $item->is_completed,
+                'position' => $item->position,
+            ])->values(),
+            'comments' => $card->comments->map(fn ($c) => [
+                'id' => $c->id,
+                'admin_user_id' => $c->admin_user_id,
+                'author_name' => $c->author?->name ?? 'Unknown',
+                'body' => $c->body,
+                'created_at' => $c->created_at?->diffForHumans(),
+            ])->values(),
+        ];
+
+        $pendingTasks = collect();
+
+        $lists = $board->lists->map(function (WorkspaceList $list) use ($formatCard, $canApproveProposals, $admin, &$pendingTasks) {
+            $approvedCards = [];
+
+            foreach ($list->cards as $card) {
+                $status = $card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED;
+                if ($status === WorkspaceCard::APPROVAL_PENDING) {
+                    if ($canApproveProposals || (int) $card->created_by === (int) $admin->id) {
+                        $pendingTasks->push($formatCard($card));
+                    }
+                    continue;
+                }
+
+                $approvedCards[] = $formatCard($card);
+            }
+
             return [
                 'id' => $list->id,
                 'board_id' => $list->board_id,
                 'title' => $list->title,
                 'position' => $list->position,
-                'cards' => $list->cards->map(fn (WorkspaceCard $card) => [
-                    'id' => $card->id,
-                    'list_id' => $card->list_id,
-                    'board_id' => $card->board_id,
-                    'title' => $card->title,
-                    'description' => $card->description ?? '',
-                    'position' => $card->position,
-                    'priority' => $card->priority,
-                    'labels' => $card->labels ?? [],
-                    'assignee_ids' => $card->assignee_ids ?? [],
-                    'due_date' => $card->due_date?->format('Y-m-d'),
-                    'cover_color' => $card->cover_color,
-                    'created_at' => $card->created_at?->toIso8601String(),
-                    'checklists' => $card->checklists->map(fn ($item) => [
-                        'id' => $item->id,
-                        'title' => $item->title,
-                        'is_completed' => $item->is_completed,
-                        'position' => $item->position,
-                    ])->values(),
-                    'comments' => $card->comments->map(fn ($c) => [
-                        'id' => $c->id,
-                        'admin_user_id' => $c->admin_user_id,
-                        'author_name' => $c->author?->name ?? 'Unknown',
-                        'body' => $c->body,
-                        'created_at' => $c->created_at?->diffForHumans(),
-                    ])->values(),
-                ])->values(),
+                'cards' => $approvedCards,
             ];
         })->values();
 
@@ -172,13 +197,19 @@ class WorkspaceBoardController extends Controller
                 'can_edit' => $board->canEdit($admin),
                 'can_create_task' => $board->canCreateTask($admin),
                 'can_manage_tasks' => $board->canManageTasks($admin),
+                'can_review_tasks' => $board->canReviewTasks($admin),
+                'can_approve_proposals' => $canApproveProposals,
+                'can_propose_task' => $board->canProposeTask($admin),
                 'can_manage' => $board->canManage($admin),
-                'can_manage_members' => $admin->isSuperAdmin(),
+                'can_manage_members' => $workspace->canManageMembers($admin),
                 'is_super_admin' => $admin->isSuperAdmin(),
+                'is_team_leader' => $board->isTeamLeader($admin),
+                'is_member' => $board->isRegularMember($admin),
                 'is_monitoring_only' => !$board->canEdit($admin) && ($admin->isSuperAdmin() || $admin->hasPermission('monitor_workspaces')),
             ],
             'members' => array_values($memberMap),
             'lists' => $lists,
+            'pendingTasks' => $pendingTasks->values()->all(),
             'activities' => $activities,
             'staffUsers' => $staffUsers,
             'teamRoles' => $dynamicRoles,
@@ -223,7 +254,7 @@ class WorkspaceBoardController extends Controller
         }
 
         if ($validated['seed_default_lists'] ?? true) {
-            foreach (['Backlog', 'To Do', 'In Progress', 'In Review', 'Done'] as $index => $listTitle) {
+            foreach (['Backlog / Revision', 'Task', 'In Progress', 'In Review', 'Done'] as $index => $listTitle) {
                 WorkspaceList::create([
                     'board_id' => $board->id,
                     'title' => $listTitle,
@@ -294,9 +325,8 @@ class WorkspaceBoardController extends Controller
     public function addMember(Request $request, Workspace $workspace, WorkspaceBoard $board): RedirectResponse
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can manage board members.');
+        $admin = $this->resolveActor($request);
+        abort_unless($workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can manage project members.');
 
         $validated = $request->validate([
             'admin_user_id' => ['required', 'integer', 'exists:admin_users,id'],
@@ -340,9 +370,8 @@ class WorkspaceBoardController extends Controller
     public function updateMember(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceBoardMember $member): RedirectResponse
     {
         abort_unless($board->workspace_id === $workspace->id && $member->board_id === $board->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can update board members.');
+        $admin = $this->resolveActor($request);
+        abort_unless($workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can update project members.');
 
         $validated = $request->validate([
             'access_role' => ['required', 'string', 'in:' . implode(',', Workspace::ACCESS_ROLES)],
@@ -357,9 +386,8 @@ class WorkspaceBoardController extends Controller
     public function removeMember(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceBoardMember $member): RedirectResponse
     {
         abort_unless($board->workspace_id === $workspace->id && $member->board_id === $board->id, 404);
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can remove board members.');
+        $admin = $this->resolveActor($request);
+        abort_unless($workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can remove project members.');
 
         $member->delete();
 

@@ -35,6 +35,7 @@ export default function UserCombobox({
     disabled = false,
     allowQuickCreate = true,
     excludeAdminIds = [],
+    apiPrefix = '/admin/workspaces',
 }) {
     const containerRef = useRef(null);
     const triggerRef = useRef(null);
@@ -161,7 +162,7 @@ export default function UserCombobox({
         setLoading(true);
         const timer = setTimeout(async () => {
             try {
-                const { data } = await axios.get('/admin/workspaces/search-users', {
+                const { data } = await axios.get(`${apiPrefix}/search-users`, {
                     params: { q: query },
                 });
                 if (!cancelled) {
@@ -208,7 +209,7 @@ export default function UserCombobox({
 
         setQcSubmitting(true);
         try {
-            const { data } = await axios.post('/admin/workspaces/quick-create-user', {
+            const { data } = await axios.post(`${apiPrefix}/quick-create-user`, {
                 name: qcName.trim(),
                 email: qcEmail.trim(),
                 password: qcPassword,

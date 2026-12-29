@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Workspace;
+use App\Models\WorkspaceTitle;
 use App\Support\WorkspaceActorResolver;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -23,6 +25,8 @@ class PortalWorkspaceController extends Controller
             'actorRole' => $payload['actorRole'],
             'actorName' => $actor->name,
             'projectUrlPrefix' => '/team-workspace',
+            'memberAccessRoles' => Workspace::MEMBER_ACCESS_ROLES,
+            'titleColors' => WorkspaceTitle::COLOR_OPTIONS,
         ]);
     }
 }

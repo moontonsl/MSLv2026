@@ -22,7 +22,7 @@ class WorkspaceKanbanController extends Controller
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
         $admin = WorkspaceActorResolver::resolve($request);
-        abort_unless($admin !== null && $board->canEdit($admin), 403, 'You do not have permission to modify tasks on this project.');
+        abort_unless($admin !== null && $board->canEdit($admin), 403, 'You do not have permission to execute tasks on this project.');
 
         return $admin;
     }
@@ -31,7 +31,25 @@ class WorkspaceKanbanController extends Controller
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
         $admin = WorkspaceActorResolver::resolve($request);
-        abort_unless($admin !== null && $board->canManageTasks($admin), 403, 'You do not have permission to manage tasks on this project.');
+        abort_unless($admin !== null && $board->canManageTasks($admin), 403, 'Only Super Admins or the Team Leader can manage tasks on this project.');
+
+        return $admin;
+    }
+
+    private function authorizeTaskCreate(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->canCreateTask($admin), 403, 'You do not have permission to create tasks on this project.');
+
+        return $admin;
+    }
+
+    private function authorizeListManage(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->isTeamLeader($admin), 403, 'Only the Team Leader can modify project columns.');
 
         return $admin;
     }
@@ -64,9 +82,55 @@ class WorkspaceKanbanController extends Controller
             ->all();
     }
 
+    private function findWorkflowList(WorkspaceBoard $board, array $keywords, ?WorkspaceList $fallback = null): ?WorkspaceList
+    {
+        $lists = $board->lists()->orderBy('position')->orderBy('id')->get();
+        foreach ($keywords as $keyword) {
+            $match = $lists->first(fn (WorkspaceList $l) => str_contains(mb_strtolower($l->title), $keyword));
+            if ($match) {
+                return $match;
+            }
+        }
+
+        return $fallback ?? $lists->first();
+    }
+
+    private function isDoneList(WorkspaceList $list): bool
+    {
+        return WorkspaceActorResolver::classifyListStatus($list->title) === 'completed';
+    }
+
+    private function isReviewList(WorkspaceList $list): bool
+    {
+        $t = mb_strtolower($list->title);
+
+        return str_contains($t, 'review') || str_contains($t, 'checking');
+    }
+
+    private function isInProgressList(WorkspaceList $list): bool
+    {
+        $t = mb_strtolower($list->title);
+
+        return str_contains($t, 'progress') || str_contains($t, 'ongoing') || str_contains($t, 'doing');
+    }
+
+    private function isTaskOrRevisionList(WorkspaceList $list): bool
+    {
+        return WorkspaceActorResolver::classifyListStatus($list->title) === 'pending';
+    }
+
+    private function isAssignedToCard(AdminUser $user, WorkspaceCard $card): bool
+    {
+        $ids = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        return in_array((int) $user->id, $ids, true);
+    }
+
     public function storeList(Request $request, Workspace $workspace, WorkspaceBoard $board): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeListManage($request, $workspace, $board);
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:140'],
@@ -101,7 +165,7 @@ class WorkspaceKanbanController extends Controller
 
     public function updateList(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceList $list): JsonResponse
     {
-        $this->authorizeBoardEdit($request, $workspace, $board);
+        $this->authorizeListManage($request, $workspace, $board);
         abort_unless($list->board_id === $board->id, 404);
 
         $validated = $request->validate([
@@ -115,7 +179,7 @@ class WorkspaceKanbanController extends Controller
 
     public function reorderLists(Request $request, Workspace $workspace, WorkspaceBoard $board): JsonResponse
     {
-        $this->authorizeBoardEdit($request, $workspace, $board);
+        $this->authorizeListManage($request, $workspace, $board);
 
         $validated = $request->validate([
             'list_ids' => ['required', 'array', 'min:1'],
@@ -135,7 +199,7 @@ class WorkspaceKanbanController extends Controller
 
     public function destroyList(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceList $list): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeListManage($request, $workspace, $board);
         abort_unless($list->board_id === $board->id, 404);
 
         $title = $list->title;
@@ -152,9 +216,14 @@ class WorkspaceKanbanController extends Controller
         return response()->json(['success' => true]);
     }
 
+    /**
+     * Create a task:
+     * - Super Admin & Team Leader create APPROVED tasks directly (with multiple assignees allowed).
+     * - Regular Members propose tasks with approval_status = 'pending_approval' (for Team Leader / Super Admin approval).
+     */
     public function storeCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceList $list): JsonResponse
     {
-        $admin = $this->authorizeTaskManage($request, $workspace, $board);
+        $admin = $this->authorizeTaskCreate($request, $workspace, $board);
         abort_unless($list->board_id === $board->id, 404);
 
         $validated = $request->validate([
@@ -171,16 +240,33 @@ class WorkspaceKanbanController extends Controller
             'checklists.*' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $nextPos = ((int) $list->cards()->max('position')) + 1;
-        $assigneeIds = $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? []);
+        $isDirectManager = $board->canManageTasks($admin);
+        $targetList = $isDirectManager
+            ? $list
+            : ($this->findWorkflowList($board, ['task', 'to do'], $list) ?? $list);
+
+        $nextPos = ((int) $targetList->cards()->max('position')) + 1;
+        $assigneeIds = $isDirectManager
+            ? $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? [])
+            : [];
+
         $checklistTitles = collect($validated['checklists'] ?? [])
             ->map(fn ($item) => trim((string) $item))
             ->filter(fn (string $item) => $item !== '')
             ->values();
 
-        $card = DB::transaction(function () use ($list, $board, $validated, $nextPos, $assigneeIds, $checklistTitles, $admin) {
+        $card = DB::transaction(function () use (
+            $targetList,
+            $board,
+            $validated,
+            $nextPos,
+            $assigneeIds,
+            $checklistTitles,
+            $admin,
+            $isDirectManager
+        ) {
             $card = WorkspaceCard::create([
-                'list_id' => $list->id,
+                'list_id' => $targetList->id,
                 'board_id' => $board->id,
                 'title' => trim($validated['title']),
                 'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
@@ -189,6 +275,9 @@ class WorkspaceKanbanController extends Controller
                 'labels' => $validated['labels'] ?? [],
                 'due_date' => $validated['due_date'] ?? null,
                 'assignee_ids' => $assigneeIds,
+                'approval_status' => $isDirectManager ? WorkspaceCard::APPROVAL_APPROVED : WorkspaceCard::APPROVAL_PENDING,
+                'approved_by' => $isDirectManager ? $admin->id : null,
+                'approved_at' => $isDirectManager ? now() : null,
                 'created_by' => $admin->id,
             ]);
 
@@ -209,13 +298,225 @@ class WorkspaceKanbanController extends Controller
             'board_id' => $board->id,
             'card_id' => $card->id,
             'admin_user_id' => $admin->id,
-            'action' => 'created_card',
-            'meta' => ['title' => $card->title, 'list' => $list->title],
+            'action' => $isDirectManager ? 'created_card' : 'proposed_card',
+            'meta' => ['title' => $card->title, 'list' => $targetList->title],
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->load(['checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->load(['creator:id,name', 'checklists', 'comments.author'])),
         ], 201);
+    }
+
+    /**
+     * Approve a member-proposed task (Team Leader or Super Admin ONLY) -> moves into "Task" column.
+     */
+    public function approveCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id && $card->board_id === $board->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->canApproveTaskProposals($admin), 403, 'Only Super Admins or the Team Leader can approve task proposals.');
+
+        $taskList = $this->findWorkflowList($board, ['task', 'to do'], $card->list);
+        $nextPos = $taskList ? (((int) $taskList->cards()->max('position')) + 1) : $card->position;
+
+        $card->update([
+            'list_id' => $taskList?->id ?? $card->list_id,
+            'position' => $nextPos,
+            'approval_status' => WorkspaceCard::APPROVAL_APPROVED,
+            'approved_by' => $admin->id,
+            'approved_at' => now(),
+        ]);
+
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'card_id' => $card->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'approved_card',
+            'meta' => ['title' => $card->title, 'list' => $taskList?->title ?? 'Task'],
+        ]);
+
+        return response()->json([
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+        ]);
+    }
+
+    /**
+     * Reject/decline a member-proposed task (Team Leader or Super Admin ONLY).
+     */
+    public function rejectCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id && $card->board_id === $board->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->canApproveTaskProposals($admin), 403, 'Only Super Admins or the Team Leader can decline task proposals.');
+        abort_unless($card->approval_status === WorkspaceCard::APPROVAL_PENDING, 422, 'Only pending task proposals can be declined.');
+
+        $title = $card->title;
+        $card->delete();
+
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'rejected_card',
+            'meta' => ['title' => $title],
+        ]);
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Member grabs an available task from "Task" (or resumes an assigned task from "Backlog / Revision")
+     * and moves it into "In Progress".
+     */
+    public function grabCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        abort_unless($card->board_id === $board->id, 404);
+        abort_unless(($card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED) === WorkspaceCard::APPROVAL_APPROVED, 422, 'This task is still awaiting approval.');
+
+        $currentList = $card->list;
+        abort_unless($currentList && $this->isTaskOrRevisionList($currentList), 422, 'Only tasks in "Task" or "Backlog / Revision" can be grabbed.');
+
+        $inProgressList = $this->findWorkflowList($board, ['in progress', 'progress', 'ongoing']);
+        abort_unless($inProgressList !== null, 422, 'No "In Progress" column found.');
+
+        $assignees = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
+            ->map(fn ($id) => (int) $id)
+            ->push((int) $admin->id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $nextPos = ((int) $inProgressList->cards()->max('position')) + 1;
+
+        $card->update([
+            'list_id' => $inProgressList->id,
+            'position' => $nextPos,
+            'assignee_ids' => $this->sanitizeAssigneeIds($assignees),
+        ]);
+
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'card_id' => $card->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'grabbed_card',
+            'meta' => ['title' => $card->title, 'to' => $inProgressList->title],
+        ]);
+
+        return response()->json([
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+        ]);
+    }
+
+    /**
+     * Member submits their assigned task for Team Leader checking -> moves to "In Review".
+     */
+    public function submitReview(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        abort_unless($card->board_id === $board->id, 404);
+        abort_unless(($card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED) === WorkspaceCard::APPROVAL_APPROVED, 422, 'This task is still awaiting approval.');
+
+        if ($board->isRegularMember($admin) && ! $this->isAssignedToCard($admin, $card)) {
+            abort(403, 'Only assigned members can submit this task for checking.');
+        }
+
+        $reviewList = $this->findWorkflowList($board, ['in review', 'review', 'checking']);
+        abort_unless($reviewList !== null, 422, 'No "In Review" column found.');
+
+        $nextPos = ((int) $reviewList->cards()->max('position')) + 1;
+
+        $card->update([
+            'list_id' => $reviewList->id,
+            'position' => $nextPos,
+            'revision_note' => null,
+        ]);
+
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'card_id' => $card->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'submitted_for_review',
+            'meta' => ['title' => $card->title],
+        ]);
+
+        return response()->json([
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+        ]);
+    }
+
+    /**
+     * Team Leader reviews a task in "In Review":
+     * - decision = 'approve' -> moves to "Done"
+     * - decision = 'revision' -> returns to "Backlog / Revision" with optional revision note
+     */
+    public function reviewCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        abort_unless($board->workspace_id === $workspace->id && $card->board_id === $board->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $board->canReviewTasks($admin), 403, 'Only the department Team Leader can review and mark tasks done or return them for revision.');
+
+        $validated = $request->validate([
+            'decision' => ['required', 'string', 'in:approve,revision'],
+            'revision_note' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        if ($validated['decision'] === 'approve') {
+            $doneList = $this->findWorkflowList($board, ['done', 'completed', 'complete']);
+            abort_unless($doneList !== null, 422, 'No "Done" column found.');
+
+            $nextPos = ((int) $doneList->cards()->max('position')) + 1;
+            $card->update([
+                'list_id' => $doneList->id,
+                'position' => $nextPos,
+                'revision_note' => null,
+            ]);
+
+            WorkspaceActivity::create([
+                'workspace_id' => $workspace->id,
+                'board_id' => $board->id,
+                'card_id' => $card->id,
+                'admin_user_id' => $admin->id,
+                'action' => 'approved_review',
+                'meta' => ['title' => $card->title],
+            ]);
+        } else {
+            $backlogList = $this->findWorkflowList($board, ['backlog', 'revision']);
+            abort_unless($backlogList !== null, 422, 'No "Backlog / Revision" column found.');
+
+            $note = isset($validated['revision_note']) ? trim((string) $validated['revision_note']) : null;
+            $nextPos = ((int) $backlogList->cards()->max('position')) + 1;
+
+            $card->update([
+                'list_id' => $backlogList->id,
+                'position' => $nextPos,
+                'revision_note' => $note ?: 'Returned for revision by Team Leader.',
+            ]);
+
+            if ($note) {
+                WorkspaceCardComment::create([
+                    'card_id' => $card->id,
+                    'admin_user_id' => $admin->id,
+                    'body' => "[Revision Required] {$note}",
+                ]);
+            }
+
+            WorkspaceActivity::create([
+                'workspace_id' => $workspace->id,
+                'board_id' => $board->id,
+                'card_id' => $card->id,
+                'admin_user_id' => $admin->id,
+                'action' => 'returned_for_revision',
+                'meta' => ['title' => $card->title],
+            ]);
+        }
+
+        return response()->json([
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+        ]);
     }
 
     public function updateCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
@@ -252,7 +553,7 @@ class WorkspaceKanbanController extends Controller
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->fresh()->load(['checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
@@ -260,6 +561,7 @@ class WorkspaceKanbanController extends Controller
     {
         $admin = $this->authorizeBoardEdit($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
+        abort_unless(($card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED) === WorkspaceCard::APPROVAL_APPROVED, 422, 'Pending tasks must be approved first.');
 
         $validated = $request->validate([
             'target_list_id' => ['required', 'integer', 'exists:workspace_lists,id'],
@@ -269,8 +571,33 @@ class WorkspaceKanbanController extends Controller
         $targetList = WorkspaceList::where('board_id', $board->id)
             ->findOrFail($validated['target_list_id']);
 
+        $sourceList = $card->list;
         $sourceListId = $card->list_id;
-        $sourceListTitle = $card->list?->title;
+        $sourceListTitle = $sourceList?->title;
+
+        // Enforce strict member workflow transitions on drag-and-drop
+        if ($board->isRegularMember($admin)) {
+            if ($this->isDoneList($targetList)) {
+                abort(403, 'Only the Team Leader can mark a task as Done after checking it in In Review.');
+            }
+            if ($sourceList && ($this->isDoneList($sourceList) || $this->isReviewList($sourceList))) {
+                abort(403, 'Tasks in In Review or Done can only be moved by the Team Leader.');
+            }
+            if ($this->isReviewList($targetList) && ! $this->isAssignedToCard($admin, $card)) {
+                abort(403, 'Only assigned members can submit this task to In Review.');
+            }
+            if ($this->isInProgressList($targetList) && ! $this->isAssignedToCard($admin, $card)) {
+                // Grabbing from Task / Backlog -> auto-assign member
+                $nextAssignees = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
+                    ->map(fn ($id) => (int) $id)
+                    ->push((int) $admin->id)
+                    ->unique()
+                    ->values()
+                    ->all();
+                $card->assignee_ids = $this->sanitizeAssigneeIds($nextAssignees);
+                $card->save();
+            }
+        }
 
         DB::transaction(function () use ($card, $targetList, $sourceListId, $validated) {
             $card->update([
@@ -278,7 +605,6 @@ class WorkspaceKanbanController extends Controller
                 'position' => $validated['position'],
             ]);
 
-            // Re-sequence target list
             $targetCards = WorkspaceCard::where('list_id', $targetList->id)
                 ->where('is_archived', false)
                 ->where('id', '!=', $card->id)
@@ -296,7 +622,6 @@ class WorkspaceKanbanController extends Controller
                 }
             }
 
-            // Re-sequence source list if moved across lists
             if ($sourceListId !== $targetList->id) {
                 $sourceCards = WorkspaceCard::where('list_id', $sourceListId)
                     ->where('is_archived', false)
@@ -327,7 +652,10 @@ class WorkspaceKanbanController extends Controller
             ]);
         }
 
-        return response()->json(['success' => true]);
+        return response()->json([
+            'success' => true,
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+        ]);
     }
 
     public function destroyCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
@@ -377,8 +705,12 @@ class WorkspaceKanbanController extends Controller
 
     public function toggleChecklistItem(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card, WorkspaceCardChecklist $checklist): JsonResponse
     {
-        $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
         abort_unless($card->board_id === $board->id && $checklist->card_id === $card->id, 404);
+
+        if ($board->isRegularMember($admin) && ! $this->isAssignedToCard($admin, $card)) {
+            abort(403, 'Only assigned team members can check off subtasks on this task.');
+        }
 
         $checklist->update(['is_completed' => !$checklist->is_completed]);
 
@@ -404,8 +736,9 @@ class WorkspaceKanbanController extends Controller
 
     public function storeComment(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
     {
-        $admin = $this->authorizeTaskManage($request, $workspace, $board);
-        abort_unless($card->board_id === $board->id, 404);
+        abort_unless($board->workspace_id === $workspace->id && $card->board_id === $board->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && ($board->canManageTasks($admin) || $board->canEdit($admin)), 403);
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:3000'],
@@ -439,9 +772,9 @@ class WorkspaceKanbanController extends Controller
 
     public function destroyComment(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card, WorkspaceCardComment $comment): JsonResponse
     {
-        $admin = $this->authorizeTaskManage($request, $workspace, $board);
-        abort_unless($card->board_id === $board->id && $comment->card_id === $card->id, 404);
-        abort_unless($comment->admin_user_id === $admin->id || $board->canManage($admin), 403);
+        abort_unless($board->workspace_id === $workspace->id && $card->board_id === $board->id && $comment->card_id === $card->id, 404);
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && ($comment->admin_user_id === $admin->id || $board->canManage($admin)), 403);
 
         $comment->delete();
 
@@ -462,6 +795,10 @@ class WorkspaceKanbanController extends Controller
             'assignee_ids' => $card->assignee_ids ?? [],
             'due_date' => $card->due_date?->format('Y-m-d'),
             'cover_color' => $card->cover_color,
+            'approval_status' => $card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED,
+            'revision_note' => $card->revision_note,
+            'created_by' => $card->created_by,
+            'creator_name' => $card->creator?->name ?? 'Unknown',
             'created_at' => $card->created_at?->toIso8601String(),
             'checklists' => $card->checklists->map(fn ($item) => [
                 'id' => $item->id,

@@ -151,9 +151,11 @@ class WorkspaceActorResolver
                         ->with([
                             'members.adminUser:id,name,email,role,account_source',
                             'lists:id,board_id,title',
-                            'cards:id,board_id,list_id,due_date,assignee_ids,is_archived',
+                            'cards:id,board_id,list_id,due_date,assignee_ids,approval_status,is_archived',
                         ])
-                        ->withCount('cards');
+                        ->withCount([
+                            'cards' => fn ($cq) => $cq->where('is_archived', false)->where('approval_status', WorkspaceCard::APPROVAL_APPROVED),
+                        ]);
                 },
             ])
             ->orderBy('name');
@@ -205,6 +207,7 @@ class WorkspaceActorResolver
                 'accent_color' => $ws->accent_color,
                 'icon' => $ws->icon,
                 'can_manage_department' => $ws->canManageDepartment($actor),
+                'can_manage_members' => $ws->canManageMembers($actor),
                 'can_manage' => $ws->canManage($actor),
                 'can_create_project' => $isSuperAdmin,
                 'can_edit' => $ws->canEdit($actor),
@@ -372,7 +375,7 @@ class WorkspaceActorResolver
 
         foreach ($visibleBoards as $board) {
             foreach ($board->cards as $card) {
-                if ($card->is_archived) {
+                if ($card->is_archived || ($card->approval_status && $card->approval_status !== WorkspaceCard::APPROVAL_APPROVED)) {
                     continue;
                 }
 
@@ -456,7 +459,7 @@ class WorkspaceActorResolver
 
         foreach ($visibleBoards as $board) {
             foreach ($board->cards as $card) {
-                if ($card->is_archived) {
+                if ($card->is_archived || ($card->approval_status && $card->approval_status !== WorkspaceCard::APPROVAL_APPROVED)) {
                     continue;
                 }
 

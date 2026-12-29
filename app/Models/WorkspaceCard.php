@@ -10,6 +10,10 @@ class WorkspaceCard extends Model
 {
     public const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 
+    public const APPROVAL_APPROVED = 'approved';
+
+    public const APPROVAL_PENDING = 'pending_approval';
+
     protected $fillable = [
         'list_id',
         'board_id',
@@ -21,6 +25,10 @@ class WorkspaceCard extends Model
         'assignee_ids',
         'due_date',
         'cover_color',
+        'approval_status',
+        'approved_by',
+        'approved_at',
+        'revision_note',
         'created_by',
         'is_archived',
     ];
@@ -30,6 +38,7 @@ class WorkspaceCard extends Model
         'labels' => 'array',
         'assignee_ids' => 'array',
         'due_date' => 'datetime',
+        'approved_at' => 'datetime',
         'is_archived' => 'boolean',
     ];
 

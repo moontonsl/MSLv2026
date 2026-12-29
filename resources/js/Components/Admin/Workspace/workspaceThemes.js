@@ -170,13 +170,27 @@ export function formatActivityMessage(activity) {
         case 'deleted_list':
             return `removed list "${meta.title || ''}"`;
         case 'created_card':
-            return `added card "${meta.title || ''}" to ${meta.list || 'a list'}`;
+            return `created task "${meta.title || ''}" in ${meta.list || 'a list'}`;
+        case 'proposed_card':
+            return `proposed task "${meta.title || ''}" (pending approval)`;
+        case 'approved_card':
+            return `approved task "${meta.title || ''}" into ${meta.list || 'Task'}`;
+        case 'rejected_card':
+            return `declined proposed task "${meta.title || ''}"`;
+        case 'grabbed_card':
+            return `grabbed task "${meta.title || ''}" → ${meta.to || 'In Progress'}`;
+        case 'submitted_for_review':
+            return `submitted "${meta.title || ''}" for Team Leader checking`;
+        case 'approved_review':
+            return `reviewed & marked "${meta.title || ''}" as Done`;
+        case 'returned_for_revision':
+            return `returned "${meta.title || ''}" to Backlog / Revision`;
         case 'updated_card':
-            return `updated card "${meta.title || ''}"`;
+            return `updated task "${meta.title || ''}"`;
         case 'moved_card':
             return `moved "${meta.title || ''}" from ${meta.from || '?'} → ${meta.to || '?'}`;
         case 'deleted_card':
-            return `deleted card "${meta.title || ''}"`;
+            return `deleted task "${meta.title || ''}"`;
         case 'commented_card':
             return `commented on "${meta.title || ''}"`;
         default:

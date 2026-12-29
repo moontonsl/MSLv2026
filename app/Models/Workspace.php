@@ -109,12 +109,20 @@ class Workspace extends Model
     }
 
     /**
-     * Super Admin ONLY: create/edit/delete departments, assign Team Leader,
-     * create/delete member titles, and add/update/remove department members.
+     * Super Admin ONLY: create/edit/delete departments and assign/replace/remove Team Leader.
      */
     public function canManageDepartment(AdminUser $user): bool
     {
         return $user->isSuperAdmin();
+    }
+
+    /**
+     * Super Admin OR assigned Team Leader of this department:
+     * manage department Job Descriptions and add/update/remove department members.
+     */
+    public function canManageMembers(AdminUser $user): bool
+    {
+        return $this->canManage($user);
     }
 
     /**

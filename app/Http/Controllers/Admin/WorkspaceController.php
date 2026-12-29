@@ -62,13 +62,36 @@ class WorkspaceController extends Controller
     }
 
     /**
+     * Resolve the acting AdminUser and check whether they are a Super Admin or a Team Leader of any department.
+     */
+    private function resolveMemberManager(Request $request): AdminUser
+    {
+        $actor = WorkspaceActorResolver::resolve($request);
+        abort_unless($actor !== null, 403);
+
+        if ($actor->isSuperAdmin()) {
+            return $actor;
+        }
+
+        $isTeamLeader = WorkspaceMember::query()
+            ->where('admin_user_id', $actor->id)
+            ->where(function ($q) {
+                $q->where('is_team_leader', true)
+                    ->orWhere('access_role', 'owner');
+            })
+            ->exists();
+
+        abort_unless($isTeamLeader, 403, 'Only Super Admins and Team Leaders can search or add team members.');
+
+        return $actor;
+    }
+
+    /**
      * Unified user search across Admin Accounts, Outside Hired Accounts, and Portal Users.
      */
     public function searchUsers(Request $request): JsonResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can search and assign users.');
+        $this->resolveMemberManager($request);
 
         $q = trim((string) $request->query('q', ''));
         $results = [];
@@ -168,9 +191,7 @@ class WorkspaceController extends Controller
      */
     public function quickCreateUser(Request $request): JsonResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($admin->isSuperAdmin(), 403, 'Only Super Admins can create outside workspace accounts.');
+        $this->resolveMemberManager($request);
 
         $request->merge([
             'email' => mb_strtolower(trim((string) $request->input('email'))),
@@ -374,13 +395,12 @@ class WorkspaceController extends Controller
     }
 
     /**
-     * Create a per-department custom job description (Super Admin ONLY, requires Team Leader first).
+     * Create a per-department custom job description (Super Admin or Department Team Leader, requires Team Leader first).
      */
     public function storeTitle(Request $request, Workspace $workspace): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can create department job descriptions.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can create job descriptions.');
 
         if (! $workspace->hasTeamLeader()) {
             return back()->withErrors([
@@ -422,13 +442,12 @@ class WorkspaceController extends Controller
     }
 
     /**
-     * Delete a per-department custom job description (Super Admin ONLY).
+     * Delete a per-department custom job description (Super Admin or Department Team Leader).
      */
     public function destroyTitle(Request $request, Workspace $workspace, WorkspaceTitle $title): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can delete department job descriptions.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can delete job descriptions.');
         abort_unless($title->workspace_id === $workspace->id, 404);
 
         $title->delete();
@@ -437,13 +456,12 @@ class WorkspaceController extends Controller
     }
 
     /**
-     * Add a member with a custom title to a department (Super Admin ONLY, requires Team Leader first).
+     * Add a member with a job description to a department (Super Admin or Department Team Leader, requires Team Leader first).
      */
     public function addMember(Request $request, Workspace $workspace): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can add department members.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can add department members.');
 
         if (! $workspace->hasTeamLeader()) {
             return back()->withErrors([
@@ -530,14 +548,13 @@ class WorkspaceController extends Controller
 
     public function updateMember(Request $request, Workspace $workspace, WorkspaceMember $member): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can update member titles or access.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can update member roles or access.');
         abort_unless($member->workspace_id === $workspace->id, 404);
 
         if ($member->is_team_leader) {
             return back()->withErrors([
-                'member' => 'Use the Team Leader section to change or replace the department Team Leader.',
+                'member' => 'Only Super Admins can change or replace the department Team Leader.',
             ]);
         }
 
@@ -563,10 +580,13 @@ class WorkspaceController extends Controller
 
     public function removeMember(Request $request, Workspace $workspace, WorkspaceMember $member): RedirectResponse
     {
-        /** @var AdminUser $admin */
-        $admin = $request->user('admin');
-        abort_unless($workspace->canManageDepartment($admin), 403, 'Only Super Admins can remove department members.');
+        $admin = WorkspaceActorResolver::resolve($request);
+        abort_unless($admin !== null && $workspace->canManageMembers($admin), 403, 'Only Super Admins or this department\'s Team Leader can remove department members.');
         abort_unless($member->workspace_id === $workspace->id, 404);
+
+        if ($member->is_team_leader && ! $admin->isSuperAdmin()) {
+            abort(403, 'Only Super Admins can remove a department Team Leader.');
+        }
 
         $member->delete();
 
