@@ -76,8 +76,8 @@ class WorkspaceController extends Controller
                     'can_edit' => $board->canEdit($admin),
                     'can_manage' => $board->canManage($admin),
                     'members_count' => $board->visibility === 'private'
-                        ? $board->members->count()
-                        : $ws->members->count(),
+                        ? $board->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count()
+                        : $ws->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count(),
                 ])
                 ->values();
 

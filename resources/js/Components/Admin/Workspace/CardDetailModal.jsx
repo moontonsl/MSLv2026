@@ -160,6 +160,14 @@ export default function CardDetailModal({
         onClose();
     };
 
+    const assignableMembers = members.filter(
+        (m) =>
+            !m.is_super_admin &&
+            !['super admin', 'super_admin', 'core admin'].includes(
+                String(m.team_role || '').toLowerCase(),
+            ),
+    );
+
     const completedChecks = checklists.filter((c) => c.is_completed).length;
     const checkProgress =
         checklists.length > 0
@@ -486,12 +494,12 @@ export default function CardDetailModal({
                             Assignees
                         </label>
                         <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-                            {members.length === 0 ? (
+                            {assignableMembers.length === 0 ? (
                                 <p className="text-xs text-zinc-500">
                                     No assignable members on this project yet.
                                 </p>
                             ) : (
-                                members.map((m) => {
+                                assignableMembers.map((m) => {
                                     const assigned = assigneeIds.includes(
                                         m.admin_user_id,
                                     );

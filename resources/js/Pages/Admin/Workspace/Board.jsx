@@ -88,13 +88,25 @@ export default function WorkspaceBoard({
         BOARD_COVER_THEMES[board.cover_theme] ??
         BOARD_COVER_THEMES['gold-obsidian'];
 
+    const assignableMembers = useMemo(
+        () =>
+            members.filter(
+                (m) =>
+                    !m.is_super_admin &&
+                    !['super admin', 'super_admin', 'core admin'].includes(
+                        String(m.team_role || '').toLowerCase(),
+                    ),
+            ),
+        [members],
+    );
+
     const memberById = useMemo(() => {
         const map = {};
-        members.forEach((m) => {
+        assignableMembers.forEach((m) => {
             map[m.admin_user_id] = m;
         });
         return map;
-    }, [members]);
+    }, [assignableMembers]);
 
     const settingsForm = useForm({
         title: board.title,
@@ -461,7 +473,7 @@ export default function WorkspaceBoard({
 
                             {/* Member Avatars */}
                             <div className="flex -space-x-2">
-                                {members.slice(0, 6).map((m) => (
+                                {assignableMembers.slice(0, 6).map((m) => (
                                     <span
                                         key={m.admin_user_id}
                                         title={`${m.name} — ${m.team_role} (${m.access_role})`}
@@ -470,9 +482,9 @@ export default function WorkspaceBoard({
                                         {getInitials(m.name)}
                                     </span>
                                 ))}
-                                {members.length > 6 ? (
+                                {assignableMembers.length > 6 ? (
                                     <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#121216] bg-white/10 text-[10px] font-bold text-white">
-                                        +{members.length - 6}
+                                        +{assignableMembers.length - 6}
                                     </span>
                                 ) : null}
                             </div>
@@ -483,7 +495,7 @@ export default function WorkspaceBoard({
                                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#FBBF24]/50 hover:text-white"
                             >
                                 <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                Members ({members.length})
+                                Members ({assignableMembers.length})
                             </button>
 
                             <button
@@ -1060,13 +1072,13 @@ export default function WorkspaceBoard({
                             Assignees
                         </label>
                         <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                            {members.length === 0 ? (
+                            {assignableMembers.length === 0 ? (
                                 <p className="text-xs text-zinc-500">
                                     No assignable team members yet. Assign a
                                     Team Leader and department members first.
                                 </p>
                             ) : (
-                                members.map((m) => {
+                                assignableMembers.map((m) => {
                                     const assigned = taskAssigneeIds.includes(
                                         m.admin_user_id,
                                     );
@@ -1120,7 +1132,7 @@ export default function WorkspaceBoard({
                 card={activeCard}
                 workspaceId={workspace.id}
                 boardId={board.id}
-                members={members}
+                members={assignableMembers}
                 workspaceTitles={workspace?.titles || []}
                 canEdit={canEdit}
                 currentAdminId={currentAdminId}
@@ -1211,7 +1223,7 @@ export default function WorkspaceBoard({
                     ) : null}
 
                     <div className="space-y-2">
-                        {members.map((m) => (
+                        {assignableMembers.map((m) => (
                             <div
                                 key={`${m.source}-${m.admin_user_id}`}
                                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18181d] px-3.5 py-2.5"
