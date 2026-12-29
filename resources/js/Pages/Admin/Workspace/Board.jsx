@@ -11,15 +11,13 @@ import {
     LABEL_PRESETS,
     PRIORITY_STYLES,
 } from '@/Components/Admin/Workspace/workspaceThemes';
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import {
     Activity,
-    ArrowLeft,
     Calendar,
     CheckSquare,
     Eye,
-    Globe2,
     GripVertical,
     Lock,
     MessageSquare,
@@ -79,21 +77,35 @@ export default function WorkspaceBoard({
     const [dragOverListId, setDragOverListId] = useState(null);
     const [dragListId, setDragListId] = useState(null);
 
-    const canEdit = Boolean(board.can_edit);
-    const canCreateTask = Boolean(board.can_create_task ?? board.can_edit);
-    const isSuperAdmin = Boolean(board.is_super_admin);
+    const { auth } = usePage().props;
+    const isSuperAdmin = Boolean(board.is_super_admin ?? auth?.is_super_admin);
+    const canEdit = isSuperAdmin ? false : Boolean(board.can_edit);
+    const canCreateTask = isSuperAdmin
+        ? true
+        : Boolean(board.can_create_task ?? board.can_edit);
     const canManage = Boolean(board.can_manage);
     const canManageMembers = Boolean(board.can_manage_members);
     const theme =
         BOARD_COVER_THEMES[board.cover_theme] ??
         BOARD_COVER_THEMES['gold-obsidian'];
 
+    const visibleJobDescriptions = useMemo(
+        () =>
+            teamRoles.filter(
+                (r) =>
+                    !['super admin', 'super_admin', 'core admin', 'core_admin'].includes(
+                        String(r || '').toLowerCase(),
+                    ),
+            ),
+        [teamRoles],
+    );
+
     const assignableMembers = useMemo(
         () =>
             members.filter(
                 (m) =>
                     !m.is_super_admin &&
-                    !['super admin', 'super_admin', 'core admin'].includes(
+                    !['super admin', 'super_admin', 'core admin', 'core_admin'].includes(
                         String(m.team_role || '').toLowerCase(),
                     ),
             ),
@@ -118,7 +130,7 @@ export default function WorkspaceBoard({
     const memberForm = useForm({
         admin_user_id: '',
         access_role: 'member',
-        team_role: teamRoles[0] || 'Member',
+        team_role: visibleJobDescriptions[0] || 'Member',
     });
 
     const apiBase = `/admin/workspaces/${workspace.id}/boards/${board.id}`;
@@ -393,15 +405,7 @@ export default function WorkspaceBoard({
                 <div className="px-4 py-3 sm:px-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
-                            <a
-                                href="/admin/workspaces"
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-[#FBBF24]/50 hover:text-[#FBBF24]"
-                            >
-                                <ArrowLeft className="h-3.5 w-3.5" />
-                                Workspaces
-                            </a>
-
-                            <div className="flex min-w-0 items-center gap-2">
+                            <div className="flex min-w-0 items-center gap-2.5">
                                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FBBF24]/35 bg-[#FBBF24]/15 text-xs font-extrabold text-[#FBBF24]">
                                     {getInitials(workspace.name)}
                                 </span>
@@ -430,16 +434,12 @@ export default function WorkspaceBoard({
                                 />
                             </button>
 
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1 text-[11px] font-semibold text-zinc-200">
-                                {board.visibility === 'private' ? (
+                            {board.visibility === 'private' ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-black/35 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
                                     <Lock className="h-3 w-3 text-amber-400" />
-                                ) : (
-                                    <Globe2 className="h-3 w-3 text-emerald-400" />
-                                )}
-                                {board.visibility === 'private'
-                                    ? 'Private'
-                                    : 'Department'}
-                            </span>
+                                    Private Project
+                                </span>
+                            ) : null}
 
                             {!canEdit ? (
                                 <span
@@ -539,7 +539,7 @@ export default function WorkspaceBoard({
                             className="rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#FBBF24]"
                         >
                             <option value="all">All Job Descriptions</option>
-                            {teamRoles.map((r) => (
+                            {visibleJobDescriptions.map((r) => (
                                 <option key={r} value={r}>
                                     {r}
                                 </option>
@@ -1187,7 +1187,7 @@ export default function WorkspaceBoard({
                                     }
                                     className="rounded-lg border border-white/15 bg-[#121216] px-3 py-2 text-xs text-white"
                                 >
-                                    {(teamRoles.length > 0 ? teamRoles : ['Member']).map((r) => (
+                                    {(visibleJobDescriptions.length > 0 ? visibleJobDescriptions : ['Member']).map((r) => (
                                         <option key={r} value={r}>
                                             {r}
                                         </option>

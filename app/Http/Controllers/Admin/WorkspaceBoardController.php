@@ -132,6 +132,7 @@ class WorkspaceBoardController extends Controller
         $memberRoles = collect($memberMap)->pluck('team_role')->filter()->unique()->values()->all();
         $dynamicRoles = collect($workspaceTitleNames)
             ->merge($memberRoles)
+            ->reject(fn ($role) => in_array(mb_strtolower(trim((string) $role)), ['super admin', 'super_admin', 'core admin', 'core_admin'], true))
             ->unique()
             ->values()
             ->all();

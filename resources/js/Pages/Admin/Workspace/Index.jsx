@@ -585,8 +585,16 @@ export default function WorkspaceIndex({
                                                 )}
 
                                                 {ws.my_team_role &&
-                                                ws.my_team_role !==
-                                                    'Team Leader' ? (
+                                                ![
+                                                    'team leader',
+                                                    'super admin',
+                                                    'super_admin',
+                                                    'core admin',
+                                                ].includes(
+                                                    String(
+                                                        ws.my_team_role,
+                                                    ).toLowerCase(),
+                                                ) ? (
                                                     <span
                                                         className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getTitleBadgeClass(ws.my_team_role, ws.titles)}`}
                                                     >

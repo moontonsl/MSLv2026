@@ -99,7 +99,7 @@ class WorkspaceController extends Controller
                 'can_manage' => $ws->canManage($admin),
                 'can_edit' => $ws->canEdit($admin),
                 'my_access_role' => $myMembership?->access_role ?? ($ws->canMonitor($admin) ? 'monitor' : null),
-                'my_team_role' => $myMembership?->team_role ?? ($admin->isSuperAdmin() ? 'Super Admin' : null),
+                'my_team_role' => $myMembership?->team_role,
                 'has_team_leader' => $teamLeader !== null,
                 'team_leader' => $teamLeader ? [
                     'id' => $teamLeader->id,
@@ -153,6 +153,7 @@ class WorkspaceController extends Controller
 
             $roleCounts = WorkspaceMember::query()
                 ->selectRaw('team_role, COUNT(DISTINCT admin_user_id) as total')
+                ->whereRaw('LOWER(team_role) NOT IN (?, ?, ?, ?)', ['super admin', 'super_admin', 'core admin', 'core_admin'])
                 ->groupBy('team_role')
                 ->orderByDesc('total')
                 ->pluck('total', 'team_role')
