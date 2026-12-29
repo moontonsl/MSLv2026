@@ -23,26 +23,28 @@ class EnsureActiveStudent
         }
 
         $user = Auth::user();
+        $isTeamWorkspaceRoute = $request->is('team-workspace') || $request->is('team-workspace/*');
 
-        // Students who need to renew may only use the portal to complete renewal.
-        // This also catches direct URL navigation to public, profile, admin, and
-        // other authenticated routes because this middleware runs globally.
+        // Students who need to renew may only use the portal to complete renewal
+        // (except assigned Team Workspace routes where they collaborate on projects).
         if (
             $user?->user_type === 'Student'
             && $user->status === 'renewal-required'
             && !$request->is('StudentPortal')
             && !$request->is('studentportal/*')
+            && !$isTeamWorkspaceRoute
             && !$request->is('logout')
         ) {
             return redirect()->route('student.portal');
         }
 
         // A submitted renewal locks the student account to the review page.
-        // Keep only the review page and logout available until an admin approves it.
+        // Keep only the review page, assigned Team Workspace, and logout available until an admin approves it.
         if (
             $user?->user_type === 'Student'
             && $user->status === 'pending-review'
             && !$request->is('RenewalReview')
+            && !$isTeamWorkspaceRoute
             && !$request->is('logout')
         ) {
             return redirect()->route('renewal.review');
@@ -62,6 +64,7 @@ class EnsureActiveStudent
             if (
                 $user->status === 'pending'
                 && !$request->is('PendingVerification')
+                && !$isTeamWorkspaceRoute
                 && !$request->is('logout')
             ) {
                 return redirect()->route('pending.verification');
@@ -70,6 +73,7 @@ class EnsureActiveStudent
             if (
                 $user->status === 'pending-review'
                 && !$request->is('RenewalReview')
+                && !$isTeamWorkspaceRoute
                 && !$request->is('logout')
             ) {
                 return redirect()->route('renewal.review');
@@ -79,6 +83,7 @@ class EnsureActiveStudent
                 $user->status === 'rejected'
                 && !$request->is('RejectedVerification')
                 && !$request->is('reapply')
+                && !$isTeamWorkspaceRoute
                 && !$request->is('logout')
             ) {
                 return redirect()->route('rejected.verification');
