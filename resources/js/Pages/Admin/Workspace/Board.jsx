@@ -1104,30 +1104,7 @@ export default function WorkspaceBoard({
                                                                     ];
                                                                 if (!m)
                                                                     return null;
-                                                                const hasSubmissionOutput =
-                                        (card.submission_links ?? []).length >
-                                            0 ||
-                                        (card.submission_attachments ?? [])
-                                            .length > 0 ||
-                                        Boolean(
-                                            (
-                                                card.submission_notes || ''
-                                            ).trim(),
-                                        );
-                                    const canReturnToTask =
-                                        isMember &&
-                                        listStage === 'in_progress' &&
-                                        assignedToMe &&
-                                        doneChecks === 0 &&
-                                        !hasSubmissionOutput;
-                                    const refCount =
-                                        (card.reference_links ?? []).length +
-                                        (card.reference_attachments ?? [])
-                                            .length;
-                                    const requiredDeliverables =
-                                        card.required_deliverables ?? [];
-
-                                    return (
+                                                                return (
                                                                     <span
                                                                         key={id}
                                                                         title={`${m.name} (${m.team_role})`}
@@ -1800,29 +1777,6 @@ export default function WorkspaceBoard({
                                     const active = taskLabels.some(
                                         (l) => l.name === preset.name,
                                     );
-                                    const hasSubmissionOutput =
-                                        (card.submission_links ?? []).length >
-                                            0 ||
-                                        (card.submission_attachments ?? [])
-                                            .length > 0 ||
-                                        Boolean(
-                                            (
-                                                card.submission_notes || ''
-                                            ).trim(),
-                                        );
-                                    const canReturnToTask =
-                                        isMember &&
-                                        listStage === 'in_progress' &&
-                                        assignedToMe &&
-                                        doneChecks === 0 &&
-                                        !hasSubmissionOutput;
-                                    const refCount =
-                                        (card.reference_links ?? []).length +
-                                        (card.reference_attachments ?? [])
-                                            .length;
-                                    const requiredDeliverables =
-                                        card.required_deliverables ?? [];
-
                                     return (
                                         <button
                                             key={preset.name}
@@ -1867,30 +1821,7 @@ export default function WorkspaceBoard({
                                             taskAssigneeIds.includes(
                                                 m.admin_user_id,
                                             );
-                                        const hasSubmissionOutput =
-                                        (card.submission_links ?? []).length >
-                                            0 ||
-                                        (card.submission_attachments ?? [])
-                                            .length > 0 ||
-                                        Boolean(
-                                            (
-                                                card.submission_notes || ''
-                                            ).trim(),
-                                        );
-                                    const canReturnToTask =
-                                        isMember &&
-                                        listStage === 'in_progress' &&
-                                        assignedToMe &&
-                                        doneChecks === 0 &&
-                                        !hasSubmissionOutput;
-                                    const refCount =
-                                        (card.reference_links ?? []).length +
-                                        (card.reference_attachments ?? [])
-                                            .length;
-                                    const requiredDeliverables =
-                                        card.required_deliverables ?? [];
-
-                                    return (
+                                        return (
                                             <button
                                                 key={m.admin_user_id}
                                                 type="button"
