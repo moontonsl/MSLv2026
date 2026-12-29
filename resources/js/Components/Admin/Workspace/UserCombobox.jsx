@@ -9,7 +9,8 @@ import {
     UserPlus,
     X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getInitials } from './workspaceThemes';
 
 const SOURCE_BADGE_STYLES = {
@@ -36,9 +37,12 @@ export default function UserCombobox({
     excludeAdminIds = [],
 }) {
     const containerRef = useRef(null);
+    const triggerRef = useRef(null);
+    const dropdownRef = useRef(null);
     const inputRef = useRef(null);
 
     const [open, setOpen] = useState(false);
+    const [dropdownStyle, setDropdownStyle] = useState(null);
     const [query, setQuery] = useState('');
     const [results, setResults] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -53,19 +57,101 @@ export default function UserCombobox({
     const [copiedPwd, setCopiedPwd] = useState(false);
     const [lastCreatedBanner, setLastCreatedBanner] = useState(null);
 
-    // Close dropdown on outside click
+    const updateDropdownPosition = useCallback(() => {
+        const triggerEl = triggerRef.current;
+        if (!triggerEl) return;
+
+        const rect = triggerEl.getBoundingClientRect();
+        const viewportH = window.innerHeight;
+        const viewportW = window.innerWidth;
+        const margin = 12;
+        const gap = 6;
+
+        const spaceBelow = viewportH - rect.bottom - margin - gap;
+        const spaceAbove = rect.top - margin - gap;
+        const openUpward = spaceBelow < 260 && spaceAbove > spaceBelow;
+
+        const width = Math.min(rect.width, viewportW - margin * 2);
+        const left = Math.max(margin, Math.min(rect.left, viewportW - width - margin));
+        const maxHeight = Math.max(
+            180,
+            Math.min(quickCreateOpen ? 440 : 340, openUpward ? spaceAbove : spaceBelow),
+        );
+
+        if (openUpward) {
+            setDropdownStyle({
+                position: 'fixed',
+                left: `${left}px`,
+                width: `${width}px`,
+                bottom: `${viewportH - rect.top + gap}px`,
+                maxHeight: `${maxHeight}px`,
+                zIndex: 200,
+            });
+        } else {
+            setDropdownStyle({
+                position: 'fixed',
+                left: `${left}px`,
+                width: `${width}px`,
+                top: `${rect.bottom + gap}px`,
+                maxHeight: `${maxHeight}px`,
+                zIndex: 200,
+            });
+        }
+    }, [quickCreateOpen]);
+
+    useLayoutEffect(() => {
+        if (!open) return undefined;
+        updateDropdownPosition();
+
+        const handleResize = () => updateDropdownPosition();
+        const handleScroll = (event) => {
+            if (dropdownRef.current?.contains(event.target)) return;
+            updateDropdownPosition();
+        };
+
+        window.addEventListener('resize', handleResize);
+        window.addEventListener('scroll', handleScroll, true);
+
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            window.removeEventListener('scroll', handleScroll, true);
+        };
+    }, [open, updateDropdownPosition]);
+
     useEffect(() => {
+        if (open && dropdownStyle) {
+            inputRef.current?.focus();
+        }
+    }, [open, Boolean(dropdownStyle)]);
+
+    // Close dropdown on outside click or Escape (without closing parent BaseModal)
+    useEffect(() => {
+        if (!open) return undefined;
+
         const onMouseDown = (event) => {
-            if (
-                containerRef.current &&
-                !containerRef.current.contains(event.target)
-            ) {
+            const target = event.target;
+            const insideTrigger = containerRef.current?.contains(target);
+            const insideDropdown = dropdownRef.current?.contains(target);
+            if (!insideTrigger && !insideDropdown) {
                 setOpen(false);
             }
         };
+
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                event.stopImmediatePropagation();
+                event.stopPropagation();
+                setOpen(false);
+            }
+        };
+
         document.addEventListener('mousedown', onMouseDown);
-        return () => document.removeEventListener('mousedown', onMouseDown);
-    }, []);
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => {
+            document.removeEventListener('mousedown', onMouseDown);
+            window.removeEventListener('keydown', onKeyDown, true);
+        };
+    }, [open]);
 
     // Debounced live search
     useEffect(() => {
@@ -166,6 +252,7 @@ export default function UserCombobox({
         <div ref={containerRef} className="relative space-y-2">
             {/* Trigger / Selected Display */}
             <div
+                ref={triggerRef}
                 role="button"
                 tabIndex={disabled ? -1 : 0}
                 onClick={() => {
@@ -264,169 +351,176 @@ export default function UserCombobox({
                 </div>
             ) : null}
 
-            {/* Dropdown Panel */}
-            {open && !disabled ? (
-                <div className="absolute left-0 right-0 z-50 mt-1 overflow-hidden rounded-xl border border-white/15 bg-[#121216] shadow-2xl shadow-black/80">
-                    {/* Search Input */}
-                    <div className="flex items-center gap-2 border-b border-white/10 bg-[#18181d] px-3 py-2">
-                        <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                        <input
-                            ref={inputRef}
-                            type="text"
-                            value={query}
-                            onChange={(e) => setQuery(e.target.value)}
-                            placeholder="Type name, email, @username, or school..."
-                            className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
-                        />
-                        {loading ? (
-                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FBBF24]" />
-                        ) : query ? (
-                            <button
-                                type="button"
-                                onClick={() => setQuery('')}
-                                className="text-zinc-400 hover:text-white"
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
-                        ) : null}
-                    </div>
+            {/* Dropdown Panel (rendered via portal so modals never clip it) */}
+            {open && !disabled && dropdownStyle && typeof document !== 'undefined'
+                ? createPortal(
+                      <div
+                          ref={dropdownRef}
+                          style={dropdownStyle}
+                          className="flex flex-col overflow-hidden rounded-xl border border-[#FBBF24]/35 bg-[#121216] shadow-[0_20px_60px_rgba(0,0,0,0.9)]"
+                      >
+                          {/* Search Input */}
+                          <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-[#18181d] px-3 py-2">
+                              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                              <input
+                                  ref={inputRef}
+                                  type="text"
+                                  value={query}
+                                  onChange={(e) => setQuery(e.target.value)}
+                                  placeholder="Type name, email, @username, or school..."
+                                  className="w-full border-0 bg-transparent p-0 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:ring-0"
+                              />
+                              {loading ? (
+                                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FBBF24]" />
+                              ) : query ? (
+                                  <button
+                                      type="button"
+                                      onClick={() => setQuery('')}
+                                      className="text-zinc-400 hover:text-white"
+                                  >
+                                      <X className="h-3.5 w-3.5" />
+                                  </button>
+                              ) : null}
+                          </div>
 
-                    {/* Quick Create Outside Account Toggle */}
-                    {allowQuickCreate ? (
-                        <div className="border-b border-white/10 bg-violet-500/[0.06] px-3 py-2">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setQuickCreateOpen((prev) => !prev);
-                                    setQcError('');
-                                }}
-                                className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-violet-300 hover:text-violet-200"
-                            >
-                                <span className="inline-flex items-center gap-1.5">
-                                    <UserPlus className="h-3.5 w-3.5" />
-                                    Quick Create Outside Account (Non-ML / New Hire)
-                                </span>
-                                <span className="text-[10px] uppercase tracking-wider text-violet-400">
-                                    {quickCreateOpen ? 'Hide' : '+ New'}
-                                </span>
-                            </button>
+                          {/* Quick Create Outside Account Toggle */}
+                          {allowQuickCreate ? (
+                              <div className="shrink-0 border-b border-white/10 bg-violet-500/[0.06] px-3 py-2">
+                                  <button
+                                      type="button"
+                                      onClick={() => {
+                                          setQuickCreateOpen((prev) => !prev);
+                                          setQcError('');
+                                      }}
+                                      className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-violet-300 hover:text-violet-200"
+                                  >
+                                      <span className="inline-flex items-center gap-1.5">
+                                          <UserPlus className="h-3.5 w-3.5" />
+                                          Quick Create Outside Account (Non-ML / New Hire)
+                                      </span>
+                                      <span className="text-[10px] uppercase tracking-wider text-violet-400">
+                                          {quickCreateOpen ? 'Hide' : '+ New'}
+                                      </span>
+                                  </button>
 
-                            {quickCreateOpen ? (
-                                <div className="mt-2.5 space-y-2 rounded-lg border border-violet-500/25 bg-[#121216] p-3">
-                                    {qcError ? (
-                                        <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
-                                            {qcError}
-                                        </p>
-                                    ) : null}
+                                  {quickCreateOpen ? (
+                                      <div className="mt-2.5 space-y-2 rounded-lg border border-violet-500/25 bg-[#121216] p-3">
+                                          {qcError ? (
+                                              <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+                                                  {qcError}
+                                              </p>
+                                          ) : null}
 
-                                    <div className="grid gap-2 sm:grid-cols-2">
-                                        <input
-                                            type="text"
-                                            value={qcName}
-                                            onChange={(e) => setQcName(e.target.value)}
-                                            placeholder="Full Name (e.g. Carlo Reyes)"
-                                            className="rounded-lg border border-white/15 bg-[#18181d] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-400"
-                                        />
-                                        <input
-                                            type="email"
-                                            value={qcEmail}
-                                            onChange={(e) => setQcEmail(e.target.value)}
-                                            placeholder="Email (e.g. carlo@agency.com)"
-                                            className="rounded-lg border border-white/15 bg-[#18181d] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-400"
-                                        />
-                                    </div>
+                                          <div className="grid gap-2 sm:grid-cols-2">
+                                              <input
+                                                  type="text"
+                                                  value={qcName}
+                                                  onChange={(e) => setQcName(e.target.value)}
+                                                  placeholder="Full Name (e.g. Carlo Reyes)"
+                                                  className="rounded-lg border border-white/15 bg-[#18181d] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-400 focus:ring-0"
+                                              />
+                                              <input
+                                                  type="email"
+                                                  value={qcEmail}
+                                                  onChange={(e) => setQcEmail(e.target.value)}
+                                                  placeholder="Email (e.g. carlo@agency.com)"
+                                                  className="rounded-lg border border-white/15 bg-[#18181d] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-violet-400 focus:ring-0"
+                                              />
+                                          </div>
 
-                                    <div className="flex items-center gap-1.5">
-                                        <input
-                                            type="text"
-                                            value={qcPassword}
-                                            onChange={(e) => setQcPassword(e.target.value)}
-                                            placeholder="Temporary Password (min 8 chars)"
-                                            className="w-full rounded-lg border border-white/15 bg-[#18181d] px-2.5 py-1.5 font-mono text-xs text-amber-300 placeholder:text-zinc-500 outline-none focus:border-violet-400"
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setQcPassword(generateTempPassword())}
-                                            title="Generate password"
-                                            className="rounded-lg border border-white/10 bg-[#18181d] p-1.5 text-zinc-300 hover:border-white/30 hover:text-white"
-                                        >
-                                            <RefreshCw className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={qcSubmitting}
-                                            onClick={handleQuickCreate}
-                                            className="shrink-0 rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-400 disabled:opacity-50"
-                                        >
-                                            {qcSubmitting ? 'Saving...' : 'Create & Select'}
-                                        </button>
-                                    </div>
-                                    <p className="text-[10px] text-zinc-400">
-                                        Creates a staff login for <code>/Admin/Login</code> with Team Workspace access only.
-                                    </p>
-                                </div>
-                            ) : null}
-                        </div>
-                    ) : null}
+                                          <div className="flex items-center gap-1.5">
+                                              <input
+                                                  type="text"
+                                                  value={qcPassword}
+                                                  onChange={(e) => setQcPassword(e.target.value)}
+                                                  placeholder="Temporary Password (min 8 chars)"
+                                                  className="w-full rounded-lg border border-white/15 bg-[#18181d] px-2.5 py-1.5 font-mono text-xs text-amber-300 placeholder:text-zinc-500 outline-none focus:border-violet-400 focus:ring-0"
+                                              />
+                                              <button
+                                                  type="button"
+                                                  onClick={() => setQcPassword(generateTempPassword())}
+                                                  title="Generate password"
+                                                  className="rounded-lg border border-white/10 bg-[#18181d] p-1.5 text-zinc-300 hover:border-white/30 hover:text-white"
+                                              >
+                                                  <RefreshCw className="h-3.5 w-3.5" />
+                                              </button>
+                                              <button
+                                                  type="button"
+                                                  disabled={qcSubmitting}
+                                                  onClick={handleQuickCreate}
+                                                  className="shrink-0 rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-400 disabled:opacity-50"
+                                              >
+                                                  {qcSubmitting ? 'Saving...' : 'Create & Select'}
+                                              </button>
+                                          </div>
+                                          <p className="text-[10px] text-zinc-400">
+                                              Creates a staff login for <code>/Admin/Login</code> with Team Workspace access only.
+                                          </p>
+                                      </div>
+                                  ) : null}
+                              </div>
+                          ) : null}
 
-                    {/* Results List */}
-                    <div className="max-h-60 overflow-y-auto p-1.5">
-                        {loading && filteredResults.length === 0 ? (
-                            <div className="px-3 py-5 text-center text-xs text-zinc-400">
-                                Searching accounts...
-                            </div>
-                        ) : filteredResults.length === 0 ? (
-                            <div className="px-3 py-5 text-center text-xs text-zinc-400">
-                                No matching users found. Try another search or use{' '}
-                                <span className="font-semibold text-violet-300">
-                                    Quick Create Outside Account
-                                </span>{' '}
-                                above.
-                            </div>
-                        ) : (
-                            filteredResults.map((user) => {
-                                const isSelected = value?.key === user.key;
-                                return (
-                                    <button
-                                        key={user.key}
-                                        type="button"
-                                        onClick={() => handleSelect(user)}
-                                        className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
-                                            isSelected
-                                                ? 'bg-[#FBBF24]/15 text-white'
-                                                : 'hover:bg-white/[0.06] text-zinc-200'
-                                        }`}
-                                    >
-                                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-[#FBBF24]">
-                                                {getInitials(user.name)}
-                                            </span>
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="truncate text-xs font-semibold text-white">
-                                                        {user.name}
-                                                    </span>
-                                                    <span
-                                                        className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${SOURCE_BADGE_STYLES[user.source] ?? SOURCE_BADGE_STYLES.admin}`}
-                                                    >
-                                                        {user.badge}
-                                                    </span>
-                                                </div>
-                                                <p className="truncate text-[11px] text-zinc-400">
-                                                    {user.subtitle || user.email}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        {isSelected ? (
-                                            <Check className="h-4 w-4 shrink-0 text-[#FBBF24]" />
-                                        ) : null}
-                                    </button>
-                                );
-                            })
-                        )}
-                    </div>
-                </div>
-            ) : null}
+                          {/* Results List */}
+                          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+                              {loading && filteredResults.length === 0 ? (
+                                  <div className="px-3 py-5 text-center text-xs text-zinc-400">
+                                      Searching accounts...
+                                  </div>
+                              ) : filteredResults.length === 0 ? (
+                                  <div className="px-3 py-5 text-center text-xs text-zinc-400">
+                                      No matching users found. Try another search or use{' '}
+                                      <span className="font-semibold text-violet-300">
+                                          Quick Create Outside Account
+                                      </span>{' '}
+                                      above.
+                                  </div>
+                              ) : (
+                                  filteredResults.map((user) => {
+                                      const isSelected = value?.key === user.key;
+                                      return (
+                                          <button
+                                              key={user.key}
+                                              type="button"
+                                              onClick={() => handleSelect(user)}
+                                              className={`flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
+                                                  isSelected
+                                                      ? 'bg-[#FBBF24]/15 text-white'
+                                                      : 'hover:bg-white/[0.06] text-zinc-200'
+                                              }`}
+                                          >
+                                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-[#FBBF24]">
+                                                      {getInitials(user.name)}
+                                                  </span>
+                                                  <div className="min-w-0 flex-1">
+                                                      <div className="flex items-center gap-1.5">
+                                                          <span className="truncate text-xs font-semibold text-white">
+                                                              {user.name}
+                                                          </span>
+                                                          <span
+                                                              className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${SOURCE_BADGE_STYLES[user.source] ?? SOURCE_BADGE_STYLES.admin}`}
+                                                          >
+                                                              {user.badge}
+                                                          </span>
+                                                      </div>
+                                                      <p className="truncate text-[11px] text-zinc-400">
+                                                          {user.subtitle || user.email}
+                                                      </p>
+                                                  </div>
+                                              </div>
+                                              {isSelected ? (
+                                                  <Check className="h-4 w-4 shrink-0 text-[#FBBF24]" />
+                                              ) : null}
+                                          </button>
+                                      );
+                                  })
+                              )}
+                          </div>
+                      </div>,
+                      document.body,
+                  )
+                : null}
         </div>
     );
 }
