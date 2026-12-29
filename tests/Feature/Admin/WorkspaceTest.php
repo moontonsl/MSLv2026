@@ -484,4 +484,136 @@ class WorkspaceTest extends TestCase
             ])
             ->assertForbidden();
     }
+
+    public function test_super_admin_cannot_be_assignee_can_create_tasks_but_is_view_only_for_task_execution(): void
+    {
+        $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
+        $teamLeader = $this->createAdmin('Sam Leader', 'sam.leader@msl.test', 'Staff', ['access_workspace']);
+        $developer = $this->createAdmin('Alex Dev', 'alex.dev@msl.test', 'Staff', ['access_workspace']);
+
+        // 1. Super Admin creates department, assigns Team Leader, adds member, creates project
+        $this->actingAs($superAdmin, 'admin')
+            ->post('/admin/workspaces', ['name' => 'Web Dev'])
+            ->assertRedirect();
+
+        $workspace = Workspace::firstOrFail();
+
+        // Super Admin cannot appear in user search or be assigned as Team Leader / member
+        $this->actingAs($superAdmin, 'admin')
+            ->getJson('/admin/workspaces/search-users?q=super')
+            ->assertOk()
+            ->assertJsonMissing(['email' => 'super@msl.test']);
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/team-leader", [
+                'admin_user_id' => $superAdmin->id,
+            ])
+            ->assertSessionHasErrors('member');
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/team-leader", [
+                'admin_user_id' => $teamLeader->id,
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'admin_user_id' => $superAdmin->id,
+                'access_role' => 'member',
+                'team_role' => 'Backend Dev',
+            ])
+            ->assertSessionHasErrors('member');
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/members", [
+                'admin_user_id' => $developer->id,
+                'access_role' => 'member',
+                'team_role' => 'Backend Dev',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/boards", [
+                'title' => 'MSL 2026',
+                'visibility' => 'workspace',
+                'seed_default_lists' => true,
+            ])
+            ->assertRedirect();
+
+        $board = WorkspaceBoard::firstOrFail();
+
+        // Super Admin is NOT added to workspace_board_members (Assignees)
+        $this->assertDatabaseMissing('workspace_board_members', [
+            'board_id' => $board->id,
+            'admin_user_id' => $superAdmin->id,
+        ]);
+
+        // Project show page exposes can_create_task=true, can_edit=false, and excludes Super Admin from members
+        $this->actingAs($superAdmin, 'admin')
+            ->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")
+            ->assertOk();
+
+        $lists = $board->lists()->orderBy('position')->get();
+        $backlog = $lists[0];
+        $inProgress = $lists[2];
+
+        // 2. Super Admin CAN create a task, and any Super Admin ID in assignee_ids is stripped out
+        $createRes = $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$backlog->id}/cards", [
+                'title' => 'Launch MSL 2026 Homepage',
+                'description' => 'Prepare launch assets and deploy.',
+                'priority' => 'high',
+                'assignee_ids' => [$superAdmin->id, $developer->id],
+            ])
+            ->assertStatus(201);
+
+        $cardId = $createRes->json('card.id');
+        $this->assertSame([$developer->id], $createRes->json('card.assignee_ids'));
+
+        // 3. Super Admin CANNOT grab/move/edit/delete tasks, manage lists, toggle checklists, or comment (view-only)
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
+                'target_list_id' => $inProgress->id,
+                'position' => 0,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}", [
+                'title' => 'Super Admin Editing Task',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->deleteJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}")
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists", [
+                'title' => 'Extra List',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists", [
+                'title' => 'Subtask',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/comments", [
+                'body' => 'Commenting',
+            ])
+            ->assertForbidden();
+
+        // 4. Assigned Developer / Team Leader CAN grab & execute the task created by Super Admin
+        $this->actingAs($developer, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
+                'target_list_id' => $inProgress->id,
+                'position' => 0,
+            ])
+            ->assertOk();
+
+        $this->assertSame($inProgress->id, WorkspaceCard::find($cardId)->list_id);
+    }
 }

@@ -83,7 +83,7 @@ class WorkspaceBoard extends Model
     public function effectiveAccessRole(AdminUser $user): ?string
     {
         if ($user->isSuperAdmin()) {
-            return 'owner';
+            return 'super_admin';
         }
 
         $boardMember = $this->boardMembershipFor($user);
@@ -110,9 +110,25 @@ class WorkspaceBoard extends Model
         return $this->effectiveAccessRole($user) !== null;
     }
 
+    /**
+     * Task execution / board collaboration (move cards, edit cards, checklists, comments, lists).
+     * Super Admins are view-only for task execution (they create departments, projects, Team Leaders, and tasks only).
+     */
     public function canEdit(AdminUser $user): bool
     {
+        if ($user->isSuperAdmin()) {
+            return false;
+        }
+
         return in_array($this->effectiveAccessRole($user), ['owner', 'member'], true);
+    }
+
+    /**
+     * Creating new task cards inside a project: Super Admin + Team Leader + Department Members.
+     */
+    public function canCreateTask(AdminUser $user): bool
+    {
+        return $user->isSuperAdmin() || $this->canEdit($user);
     }
 
     public function canManage(AdminUser $user): bool

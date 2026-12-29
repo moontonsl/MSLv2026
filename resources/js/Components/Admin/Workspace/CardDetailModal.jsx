@@ -464,7 +464,7 @@ export default function CardDetailModal({
                                         type="button"
                                         disabled={!canEdit}
                                         onClick={() => toggleLabel(preset)}
-                                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition disabled:cursor-default ${
                                             active
                                                 ? LABEL_COLOR_CLASSES[
                                                       preset.color
@@ -488,7 +488,7 @@ export default function CardDetailModal({
                         <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
                             {members.length === 0 ? (
                                 <p className="text-xs text-zinc-500">
-                                    No members on this board yet.
+                                    No assignable members on this project yet.
                                 </p>
                             ) : (
                                 members.map((m) => {
@@ -503,7 +503,7 @@ export default function CardDetailModal({
                                             onClick={() =>
                                                 toggleAssignee(m.admin_user_id)
                                             }
-                                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
+                                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition disabled:cursor-default ${
                                                 assigned
                                                     ? 'border-[#FBBF24]/60 bg-[#FBBF24]/10'
                                                     : 'border-white/5 bg-black/25 hover:border-white/15'

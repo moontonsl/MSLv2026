@@ -35,11 +35,11 @@ class WorkspaceBoardController extends Controller
 
         abort_unless($board->canView($admin), 403);
 
-        // Effective member roster for assigning cards (workspace members + board-specific overrides)
+        // Effective member roster for assigning cards (exclude Super Admins — they cannot be task assignees)
         $memberMap = [];
         if ($board->visibility === 'workspace') {
             foreach ($workspace->members as $wm) {
-                if (!$wm->adminUser) continue;
+                if (!$wm->adminUser || $wm->adminUser->isSuperAdmin()) continue;
                 $memberMap[$wm->admin_user_id] = [
                     'id' => $wm->id,
                     'board_member_id' => null,
@@ -54,7 +54,7 @@ class WorkspaceBoardController extends Controller
             }
         }
         foreach ($board->members as $bm) {
-            if (!$bm->adminUser) continue;
+            if (!$bm->adminUser || $bm->adminUser->isSuperAdmin()) continue;
             $memberMap[$bm->admin_user_id] = [
                 'id' => $bm->id,
                 'board_member_id' => $bm->id,
@@ -119,6 +119,7 @@ class WorkspaceBoardController extends Controller
         $staffUsers = AdminUser::query()
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'role'])
+            ->reject(fn (AdminUser $u) => $u->isSuperAdmin())
             ->map(fn (AdminUser $u) => [
                 'id' => $u->id,
                 'name' => $u->name,
@@ -157,9 +158,11 @@ class WorkspaceBoardController extends Controller
                 'is_starred' => $board->is_starred,
                 'access_role' => $board->effectiveAccessRole($admin),
                 'can_edit' => $board->canEdit($admin),
+                'can_create_task' => $board->canCreateTask($admin),
                 'can_manage' => $board->canManage($admin),
                 'can_manage_members' => $admin->isSuperAdmin(),
-                'is_monitoring_only' => !$board->canEdit($admin) && ($admin->hasPermission('monitor_workspaces')),
+                'is_super_admin' => $admin->isSuperAdmin(),
+                'is_monitoring_only' => !$board->canEdit($admin) && ($admin->isSuperAdmin() || $admin->hasPermission('monitor_workspaces')),
             ],
             'members' => array_values($memberMap),
             'lists' => $lists,
@@ -196,13 +199,15 @@ class WorkspaceBoardController extends Controller
             'created_by' => $admin->id,
         ]);
 
-        $wsMember = $workspace->membershipFor($admin);
-        WorkspaceBoardMember::create([
-            'board_id' => $board->id,
-            'admin_user_id' => $admin->id,
-            'access_role' => 'owner',
-            'team_role' => $wsMember?->team_role ?? ($admin->isSuperAdmin() ? 'Super Admin' : Workspace::TEAM_LEADER_TITLE),
-        ]);
+        if (! $admin->isSuperAdmin()) {
+            $wsMember = $workspace->membershipFor($admin);
+            WorkspaceBoardMember::create([
+                'board_id' => $board->id,
+                'admin_user_id' => $admin->id,
+                'access_role' => 'owner',
+                'team_role' => $wsMember?->team_role ?? Workspace::TEAM_LEADER_TITLE,
+            ]);
+        }
 
         if ($validated['seed_default_lists'] ?? true) {
             foreach (['Backlog', 'To Do', 'In Progress', 'In Review', 'Done'] as $index => $listTitle) {
@@ -286,6 +291,13 @@ class WorkspaceBoardController extends Controller
             'team_role' => ['required', 'string', 'max:80'],
         ]);
 
+        $targetUser = AdminUser::findOrFail($validated['admin_user_id']);
+        if ($targetUser->isSuperAdmin()) {
+            return back()->withErrors([
+                'member' => 'Super Admins cannot be added as project task assignees.',
+            ]);
+        }
+
         WorkspaceBoardMember::updateOrCreate(
             [
                 'board_id' => $board->id,
@@ -297,7 +309,6 @@ class WorkspaceBoardController extends Controller
             ]
         );
 
-        $targetUser = AdminUser::find($validated['admin_user_id']);
         WorkspaceActivity::create([
             'workspace_id' => $workspace->id,
             'board_id' => $board->id,

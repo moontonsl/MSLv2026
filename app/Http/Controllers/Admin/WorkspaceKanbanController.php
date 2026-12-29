@@ -22,9 +22,47 @@ class WorkspaceKanbanController extends Controller
         abort_unless($board->workspace_id === $workspace->id, 404);
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($board->canEdit($admin), 403, 'You do not have permission to edit this board.');
+        abort_unless($board->canEdit($admin), 403, 'You do not have permission to modify tasks on this project.');
 
         return $admin;
+    }
+
+    private function authorizeTaskCreate(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
+    {
+        abort_unless($board->workspace_id === $workspace->id, 404);
+        /** @var AdminUser $admin */
+        $admin = $request->user('admin');
+        abort_unless($board->canCreateTask($admin), 403, 'You do not have permission to create tasks on this project.');
+
+        return $admin;
+    }
+
+    /**
+     * Filter out Super Admins so they can never be assigned as task assignees.
+     *
+     * @param  array<int, int|string>  $assigneeIds
+     * @return array<int, int>
+     */
+    private function sanitizeAssigneeIds(array $assigneeIds): array
+    {
+        $ids = collect($assigneeIds)
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values();
+
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        return AdminUser::query()
+            ->whereIn('id', $ids->all())
+            ->get(['id', 'email', 'role'])
+            ->reject(fn (AdminUser $user) => $user->isSuperAdmin())
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
     }
 
     public function storeList(Request $request, Workspace $workspace, WorkspaceBoard $board): JsonResponse
@@ -117,26 +155,34 @@ class WorkspaceKanbanController extends Controller
 
     public function storeCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceList $list): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeTaskCreate($request, $workspace, $board);
         abort_unless($list->board_id === $board->id, 404);
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:200'],
+            'description' => ['nullable', 'string', 'max:10000'],
             'priority' => ['nullable', 'string', 'in:' . implode(',', WorkspaceCard::PRIORITIES)],
+            'labels' => ['nullable', 'array'],
+            'labels.*.name' => ['required', 'string', 'max:48'],
+            'labels.*.color' => ['required', 'string', 'max:32'],
+            'due_date' => ['nullable', 'date'],
             'assignee_ids' => ['nullable', 'array'],
             'assignee_ids.*' => ['integer'],
         ]);
 
         $nextPos = ((int) $list->cards()->max('position')) + 1;
+        $assigneeIds = $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? []);
 
         $card = WorkspaceCard::create([
             'list_id' => $list->id,
             'board_id' => $board->id,
             'title' => trim($validated['title']),
+            'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
             'position' => $nextPos,
             'priority' => $validated['priority'] ?? 'medium',
-            'labels' => [],
-            'assignee_ids' => $validated['assignee_ids'] ?? [],
+            'labels' => $validated['labels'] ?? [],
+            'due_date' => $validated['due_date'] ?? null,
+            'assignee_ids' => $assigneeIds,
             'created_by' => $admin->id,
         ]);
 
@@ -171,6 +217,10 @@ class WorkspaceKanbanController extends Controller
             'due_date' => ['nullable', 'date'],
             'cover_color' => ['nullable', 'string', 'max:32'],
         ]);
+
+        if (array_key_exists('assignee_ids', $validated)) {
+            $validated['assignee_ids'] = $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? []);
+        }
 
         $card->update($validated);
 

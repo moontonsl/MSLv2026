@@ -221,7 +221,12 @@ class WorkspaceController extends Controller
             });
         }
 
-        foreach ($adminQuery->limit(15)->get(['id', 'portal_user_id', 'name', 'email', 'role', 'account_source']) as $au) {
+        foreach ($adminQuery->limit(25)->get(['id', 'portal_user_id', 'name', 'email', 'role', 'account_source']) as $au) {
+            // Super Admins oversee departments/projects and cannot be assigned as Team Leaders or task assignees
+            if ($au->isSuperAdmin()) {
+                continue;
+            }
+
             $emailKey = mb_strtolower(trim((string) $au->email));
             if ($emailKey !== '') {
                 $seenEmails[$emailKey] = true;
@@ -463,10 +468,20 @@ class WorkspaceController extends Controller
                 $validated['portal_user_id'] ?? null,
             );
 
+            if ($targetUser->isSuperAdmin()) {
+                return null;
+            }
+
             $this->setDepartmentTeamLeader($workspace, $targetUser, $admin);
 
             return $targetUser;
         });
+
+        if (! $leaderUser) {
+            return back()->withErrors([
+                'member' => 'Super Admins cannot be assigned as a department Team Leader.',
+            ]);
+        }
 
         return back()->with('success', "{$leaderUser->name} assigned as Team Leader of \"{$workspace->name}\".");
     }
@@ -592,6 +607,12 @@ class WorkspaceController extends Controller
             $validated['admin_user_id'] ?? null,
             $validated['portal_user_id'] ?? null,
         );
+
+        if ($targetUser->isSuperAdmin()) {
+            return back()->withErrors([
+                'member' => 'Super Admins oversee departments and cannot be added as department members or task assignees.',
+            ]);
+        }
 
         $existingLeader = $workspace->members()
             ->where('admin_user_id', $targetUser->id)

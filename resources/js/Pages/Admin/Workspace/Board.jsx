@@ -8,6 +8,7 @@ import {
     getInitials,
     getTitleBadgeClass,
     LABEL_COLOR_CLASSES,
+    LABEL_PRESETS,
     PRIORITY_STYLES,
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import { Head, router, useForm } from '@inertiajs/react';
@@ -55,6 +56,18 @@ export default function WorkspaceBoard({
     const [addingCardListId, setAddingCardListId] = useState(null);
     const [newCardTitle, setNewCardTitle] = useState('');
 
+    // Dedicated Create Task Modal state (used by Super Admin & quick full-task creation)
+    const [createTaskOpen, setCreateTaskOpen] = useState(false);
+    const [taskListId, setTaskListId] = useState(() => initialLists[0]?.id ?? '');
+    const [taskTitle, setTaskTitle] = useState('');
+    const [taskDescription, setTaskDescription] = useState('');
+    const [taskPriority, setTaskPriority] = useState('medium');
+    const [taskDueDate, setTaskDueDate] = useState('');
+    const [taskLabels, setTaskLabels] = useState([]);
+    const [taskAssigneeIds, setTaskAssigneeIds] = useState([]);
+    const [taskSubmitting, setTaskSubmitting] = useState(false);
+    const [taskError, setTaskError] = useState('');
+
     const [activeCard, setActiveCard] = useState(null);
     const [activityOpen, setActivityOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
@@ -67,6 +80,8 @@ export default function WorkspaceBoard({
     const [dragListId, setDragListId] = useState(null);
 
     const canEdit = Boolean(board.can_edit);
+    const canCreateTask = Boolean(board.can_create_task ?? board.can_edit);
+    const isSuperAdmin = Boolean(board.is_super_admin);
     const canManage = Boolean(board.can_manage);
     const canManageMembers = Boolean(board.can_manage_members);
     const theme =
@@ -137,7 +152,7 @@ export default function WorkspaceBoard({
 
     const handleAddCard = async (e, listId) => {
         e.preventDefault();
-        if (!canEdit || !newCardTitle.trim()) return;
+        if (!canCreateTask || !newCardTitle.trim()) return;
         const { data } = await axios.post(`${apiBase}/lists/${listId}/cards`, {
             title: newCardTitle.trim(),
         });
@@ -148,6 +163,74 @@ export default function WorkspaceBoard({
         );
         setNewCardTitle('');
         setAddingCardListId(null);
+    };
+
+    const openCreateTaskModal = (preferredListId = null) => {
+        const targetId = preferredListId ?? lists[0]?.id ?? '';
+        setTaskListId(targetId);
+        setTaskTitle('');
+        setTaskDescription('');
+        setTaskPriority('medium');
+        setTaskDueDate('');
+        setTaskLabels([]);
+        setTaskAssigneeIds([]);
+        setTaskError('');
+        setCreateTaskOpen(true);
+    };
+
+    const toggleTaskLabel = (preset) => {
+        const exists = taskLabels.some((l) => l.name === preset.name);
+        setTaskLabels(
+            exists
+                ? taskLabels.filter((l) => l.name !== preset.name)
+                : [...taskLabels, preset],
+        );
+    };
+
+    const toggleTaskAssignee = (adminUserId) => {
+        const exists = taskAssigneeIds.includes(adminUserId);
+        setTaskAssigneeIds(
+            exists
+                ? taskAssigneeIds.filter((id) => id !== adminUserId)
+                : [...taskAssigneeIds, adminUserId],
+        );
+    };
+
+    const handleCreateTaskSubmit = async (e) => {
+        e.preventDefault();
+        if (!canCreateTask || !taskListId || !taskTitle.trim() || taskSubmitting) {
+            return;
+        }
+        setTaskSubmitting(true);
+        setTaskError('');
+        try {
+            const { data } = await axios.post(
+                `${apiBase}/lists/${taskListId}/cards`,
+                {
+                    title: taskTitle.trim(),
+                    description: taskDescription.trim() || null,
+                    priority: taskPriority,
+                    due_date: taskDueDate || null,
+                    labels: taskLabels,
+                    assignee_ids: taskAssigneeIds,
+                },
+            );
+            const numericListId = Number(taskListId);
+            setLists((prev) =>
+                prev.map((l) =>
+                    l.id === numericListId
+                        ? { ...l, cards: [...l.cards, data.card] }
+                        : l,
+                ),
+            );
+            setCreateTaskOpen(false);
+        } catch (err) {
+            setTaskError(
+                err?.response?.data?.message || 'Failed to create task.',
+            );
+        } finally {
+            setTaskSubmitting(false);
+        }
     };
 
     const handleCardUpdated = (updatedCard) => {
@@ -347,16 +430,35 @@ export default function WorkspaceBoard({
                             </span>
 
                             {!canEdit ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-200">
+                                <span
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                                        isSuperAdmin
+                                            ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                                            : 'border-violet-400/40 bg-violet-500/15 text-violet-200'
+                                    }`}
+                                >
                                     <Eye className="h-3 w-3" />
-                                    {board.is_monitoring_only
-                                        ? 'Admin Monitor (Read-Only)'
-                                        : 'Viewer (Read-Only)'}
+                                    {isSuperAdmin
+                                        ? 'Super Admin · Create Tasks & View Only'
+                                        : board.is_monitoring_only
+                                          ? 'Admin Monitor (Read-Only)'
+                                          : 'Viewer (Read-Only)'}
                                 </span>
                             ) : null}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                            {canCreateTask && lists.length > 0 ? (
+                                <button
+                                    type="button"
+                                    onClick={() => openCreateTaskModal()}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FBBF24] px-3.5 py-1.5 text-xs font-bold text-black transition hover:bg-[#FCD34D]"
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    New Task
+                                </button>
+                            ) : null}
+
                             {/* Member Avatars */}
                             <div className="flex -space-x-2">
                                 {members.slice(0, 6).map((m) => (
@@ -664,7 +766,7 @@ export default function WorkspaceBoard({
                                     })}
                                 </div>
 
-                                {/* Add Card Footer */}
+                                {/* Add Task Footer */}
                                 {canEdit ? (
                                     <div className="mt-3">
                                         {addingCardListId === list.id ? (
@@ -691,7 +793,7 @@ export default function WorkspaceBoard({
                                                         type="submit"
                                                         className="rounded-lg bg-[#FBBF24] px-3 py-1.5 text-xs font-bold text-black hover:bg-[#FCD34D]"
                                                     >
-                                                        Add Card
+                                                        Add Task
                                                     </button>
                                                     <button
                                                         type="button"
@@ -719,9 +821,22 @@ export default function WorkspaceBoard({
                                                 className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-white/5 hover:text-white"
                                             >
                                                 <Plus className="h-4 w-4" />
-                                                Add a card
+                                                Add a task
                                             </button>
                                         )}
+                                    </div>
+                                ) : canCreateTask ? (
+                                    <div className="mt-3">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                openCreateTaskModal(list.id)
+                                            }
+                                            className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-[#FBBF24]/10 hover:text-[#FBBF24]"
+                                        >
+                                            <Plus className="h-4 w-4" />
+                                            Create task here
+                                        </button>
                                     </div>
                                 ) : null}
                             </div>
@@ -778,6 +893,226 @@ export default function WorkspaceBoard({
                         </div>
                     ) : null}
             </main>
+
+            {/* Create Task Modal (Super Admin & Editors) */}
+            <BaseModal
+                isOpen={createTaskOpen}
+                onClose={() => setCreateTaskOpen(false)}
+                title={`Create Task — ${board.title}`}
+                maxWidth="max-w-2xl"
+                footer={
+                    <div className="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setCreateTaskOpen(false)}
+                            className="rounded-lg border border-white/10 bg-[#27272a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3f3f46]"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleCreateTaskSubmit}
+                            disabled={
+                                taskSubmitting ||
+                                !taskTitle.trim() ||
+                                !taskListId
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 py-2 text-xs font-bold text-black hover:bg-[#FCD34D] disabled:opacity-50"
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            {taskSubmitting ? 'Creating...' : 'Create Task'}
+                        </button>
+                    </div>
+                }
+            >
+                <form
+                    onSubmit={handleCreateTaskSubmit}
+                    className="grid gap-5 lg:grid-cols-3"
+                >
+                    <div className="space-y-4 lg:col-span-2">
+                        {taskError ? (
+                            <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                                {taskError}
+                            </div>
+                        ) : null}
+
+                        <div>
+                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                Task Title
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                value={taskTitle}
+                                onChange={(e) => setTaskTitle(e.target.value)}
+                                placeholder="e.g. Build Homepage Hero Banner"
+                                className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                Description (Optional)
+                            </label>
+                            <textarea
+                                rows={4}
+                                value={taskDescription}
+                                onChange={(e) =>
+                                    setTaskDescription(e.target.value)
+                                }
+                                placeholder="Add details, requirements, reference links, or notes..."
+                                className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
+                            />
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-3">
+                            <div>
+                                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                    List
+                                </label>
+                                <select
+                                    value={taskListId}
+                                    onChange={(e) =>
+                                        setTaskListId(e.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
+                                >
+                                    {lists.map((l) => (
+                                        <option key={l.id} value={l.id}>
+                                            {l.title}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                    Priority
+                                </label>
+                                <select
+                                    value={taskPriority}
+                                    onChange={(e) =>
+                                        setTaskPriority(e.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
+                                >
+                                    {Object.entries(PRIORITY_STYLES).map(
+                                        ([key, info]) => (
+                                            <option key={key} value={key}>
+                                                {info.label}
+                                            </option>
+                                        ),
+                                    )}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                    Due Date
+                                </label>
+                                <input
+                                    type="date"
+                                    value={taskDueDate}
+                                    onChange={(e) =>
+                                        setTaskDueDate(e.target.value)
+                                    }
+                                    className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
+                                />
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                Labels
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                                {LABEL_PRESETS.map((preset) => {
+                                    const active = taskLabels.some(
+                                        (l) => l.name === preset.name,
+                                    );
+                                    return (
+                                        <button
+                                            key={preset.name}
+                                            type="button"
+                                            onClick={() =>
+                                                toggleTaskLabel(preset)
+                                            }
+                                            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                                active
+                                                    ? LABEL_COLOR_CLASSES[
+                                                          preset.color
+                                                      ]
+                                                    : 'border-white/10 bg-black/30 text-zinc-500 hover:text-zinc-300'
+                                            }`}
+                                        >
+                                            {preset.name}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Assignees (Department Team Leader & Members Only — Never Super Admin) */}
+                    <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
+                        <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                            <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
+                            Assignees
+                        </label>
+                        <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                            {members.length === 0 ? (
+                                <p className="text-xs text-zinc-500">
+                                    No assignable team members yet. Assign a
+                                    Team Leader and department members first.
+                                </p>
+                            ) : (
+                                members.map((m) => {
+                                    const assigned = taskAssigneeIds.includes(
+                                        m.admin_user_id,
+                                    );
+                                    return (
+                                        <button
+                                            key={m.admin_user_id}
+                                            type="button"
+                                            onClick={() =>
+                                                toggleTaskAssignee(
+                                                    m.admin_user_id,
+                                                )
+                                            }
+                                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
+                                                assigned
+                                                    ? 'border-[#FBBF24]/60 bg-[#FBBF24]/10'
+                                                    : 'border-white/5 bg-black/25 hover:border-white/15'
+                                            }`}
+                                        >
+                                            <div className="flex min-w-0 items-center gap-2">
+                                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-white">
+                                                    {getInitials(m.name)}
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-xs font-semibold text-white">
+                                                        {m.name}
+                                                    </p>
+                                                    <span
+                                                        className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${getTitleBadgeClass(m.team_role, workspace?.titles)}`}
+                                                    >
+                                                        {m.team_role}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            {assigned ? (
+                                                <span className="text-[10px] font-bold text-[#FBBF24]">
+                                                    ✓
+                                                </span>
+                                            ) : null}
+                                        </button>
+                                    );
+                                })
+                            )}
+                        </div>
+                    </div>
+                </form>
+            </BaseModal>
 
             {/* Card Detail Modal */}
             <CardDetailModal
