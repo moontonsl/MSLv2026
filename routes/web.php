@@ -645,6 +645,8 @@ Route::middleware(['auth:admin', 'admin', 'admin.audit'])->group(function () {
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/approve', [WorkspaceKanbanController::class, 'approveCard'])->name('admin.workspaces.cards.approve');
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/reject', [WorkspaceKanbanController::class, 'rejectCard'])->name('admin.workspaces.cards.reject');
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/grab', [WorkspaceKanbanController::class, 'grabCard'])->name('admin.workspaces.cards.grab');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/release', [WorkspaceKanbanController::class, 'releaseCard'])->name('admin.workspaces.cards.release');
+        Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/reference-files', [WorkspaceKanbanController::class, 'uploadReferenceFiles'])->name('admin.workspaces.cards.reference-files');
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/submit-review', [WorkspaceKanbanController::class, 'submitReview'])->name('admin.workspaces.cards.submit-review');
         Route::post('/admin/workspaces/{workspace}/boards/{board}/cards/{card}/review', [WorkspaceKanbanController::class, 'reviewCard'])->name('admin.workspaces.cards.review');
         Route::delete('/admin/workspaces/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'destroyCard'])->name('admin.workspaces.cards.destroy');
@@ -746,6 +748,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/approve', [WorkspaceKanbanController::class, 'approveCard'])->name('portal.workspaces.cards.approve');
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/reject', [WorkspaceKanbanController::class, 'rejectCard'])->name('portal.workspaces.cards.reject');
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/grab', [WorkspaceKanbanController::class, 'grabCard'])->name('portal.workspaces.cards.grab');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/release', [WorkspaceKanbanController::class, 'releaseCard'])->name('portal.workspaces.cards.release');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/reference-files', [WorkspaceKanbanController::class, 'uploadReferenceFiles'])->name('portal.workspaces.cards.reference-files');
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/submit-review', [WorkspaceKanbanController::class, 'submitReview'])->name('portal.workspaces.cards.submit-review');
     Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/review', [WorkspaceKanbanController::class, 'reviewCard'])->name('portal.workspaces.cards.review');
     Route::delete('/team-workspace/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'destroyCard'])->name('portal.workspaces.cards.destroy');

@@ -14,6 +14,8 @@ class WorkspaceCard extends Model
 
     public const APPROVAL_PENDING = 'pending_approval';
 
+    public const DELIVERABLE_TYPES = ['link', 'attachment', 'notes'];
+
     protected $fillable = [
         'list_id',
         'board_id',
@@ -29,6 +31,15 @@ class WorkspaceCard extends Model
         'approved_by',
         'approved_at',
         'revision_note',
+        'reference_links',
+        'reference_attachments',
+        'required_deliverables',
+        'deliverable_instructions',
+        'submission_links',
+        'submission_attachments',
+        'submission_notes',
+        'submitted_by',
+        'submitted_at',
         'created_by',
         'is_archived',
     ];
@@ -39,8 +50,19 @@ class WorkspaceCard extends Model
         'assignee_ids' => 'array',
         'due_date' => 'datetime',
         'approved_at' => 'datetime',
+        'reference_links' => 'array',
+        'reference_attachments' => 'array',
+        'required_deliverables' => 'array',
+        'submission_links' => 'array',
+        'submission_attachments' => 'array',
+        'submitted_at' => 'datetime',
         'is_archived' => 'boolean',
     ];
+
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(AdminUser::class, 'submitted_by');
+    }
 
     public function list(): BelongsTo
     {

@@ -11,7 +11,9 @@ use App\Models\WorkspaceList;
 use App\Models\WorkspaceMember;
 use App\Models\WorkspaceTitle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class WorkspaceTest extends TestCase
@@ -889,5 +891,131 @@ class WorkspaceTest extends TestCase
         $this->actingAs($portalLeader, 'web')
             ->get("/team-workspace/{$workspace->id}/boards/{$board->id}")
             ->assertOk();
+    }
+
+    public function test_member_can_return_unstarted_grabbed_task_and_must_submit_required_deliverables(): void
+    {
+        Storage::fake('public');
+
+        $superAdmin = $this->createAdmin('Super Admin', 'super@msl.test', 'Super Admin');
+        $teamLeader = $this->createAdmin('Sam Leader', 'sam.tl@msl.test', 'Staff', ['access_workspace']);
+        $member = $this->createAdmin('Jenard Dev', 'jenard.dev@msl.test', 'Staff', ['access_workspace']);
+
+        $workspace = Workspace::create([
+            'name' => 'Creatives & Web',
+            'slug' => 'creatives-web',
+            'created_by' => $superAdmin->id,
+        ]);
+
+        WorkspaceMember::create([
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $teamLeader->id,
+            'access_role' => 'owner',
+            'is_team_leader' => true,
+            'team_role' => 'Team Leader',
+        ]);
+        WorkspaceMember::create([
+            'workspace_id' => $workspace->id,
+            'admin_user_id' => $member->id,
+            'access_role' => 'member',
+            'is_team_leader' => false,
+            'team_role' => 'UI/UX Designer',
+        ]);
+
+        $this->actingAs($superAdmin, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/boards", [
+                'title' => 'MSL Rebrand',
+                'visibility' => 'workspace',
+                'seed_default_lists' => true,
+            ])
+            ->assertRedirect();
+
+        $board = WorkspaceBoard::firstOrFail();
+        $taskList = $board->lists()->where('title', 'Task')->firstOrFail();
+        $inProgress = $board->lists()->where('title', 'In Progress')->firstOrFail();
+        $inReview = $board->lists()->where('title', 'In Review')->firstOrFail();
+
+        // 1. Team Leader creates a task with Reference Link, Reference File, Checklist & Required Deliverables (Link + Attachment)
+        $refFile = UploadedFile::fake()->create('brand-brief.pdf', 120, 'application/pdf');
+
+        $createRes = $this->actingAs($teamLeader, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$taskList->id}/cards", [
+                'title' => 'Redesign Hero Section',
+                'description' => 'Follow the attached Figma & PDF brief.',
+                'priority' => 'high',
+                'checklists' => json_encode(['Desktop layout', 'Mobile layout']),
+                'reference_links' => json_encode([
+                    ['label' => 'Figma Brief', 'url' => 'https://figma.com/file/msl-hero'],
+                ]),
+                'reference_files' => [$refFile],
+                'required_deliverables' => json_encode(['link', 'attachment']),
+                'deliverable_instructions' => 'Submit Figma link and preview screenshot.',
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(201);
+
+        $cardId = $createRes->json('card.id');
+        $firstCheckId = $createRes->json('card.checklists.0.id');
+        $this->assertCount(1, $createRes->json('card.reference_links'));
+        $this->assertCount(1, $createRes->json('card.reference_attachments'));
+        $this->assertSame(['link', 'attachment'], $createRes->json('card.required_deliverables'));
+
+        // 2. Member grabs the task -> moves to In Progress
+        $this->actingAs($member, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/grab")
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $inProgress->id)
+            ->assertJsonPath('card.assignee_ids', [$member->id]);
+
+        // 3. Since member hasn't started yet (0 completed checks, no proof), they CAN return it to Task
+        $this->actingAs($member, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/release")
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $taskList->id)
+            ->assertJsonPath('card.assignee_ids', []);
+
+        // 4. Member grabs it again and checks off a subtask -> returning is now blocked (422)
+        $this->actingAs($member, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/grab")
+            ->assertOk();
+
+        $this->actingAs($member, 'admin')
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists/{$firstCheckId}")
+            ->assertOk();
+
+        $this->actingAs($member, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/release")
+            ->assertStatus(422);
+
+        // 5. Submitting or dragging to In Review WITHOUT required link & proof file is rejected (422)
+        $this->actingAs($member, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/submit-review", [])
+            ->assertStatus(422)
+            ->assertJsonPath('requires_submission', true);
+
+        $this->actingAs($member, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
+                'target_list_id' => $inReview->id,
+                'position' => 0,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('requires_submission', true);
+
+        // 6. Submitting WITH required link + proof attachment succeeds -> moves to In Review
+        $proofShot = UploadedFile::fake()->create('hero-preview.png', 200, 'image/png');
+
+        $submitRes = $this->actingAs($member, 'admin')
+            ->post("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/submit-review", [
+                'submission_links' => json_encode([
+                    ['label' => 'Figma Prototype', 'url' => 'https://figma.com/proto/msl-hero-v2'],
+                ]),
+                'submission_files' => [$proofShot],
+                'submission_notes' => 'Completed both desktop and mobile layouts.',
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('card.list_id', $inReview->id);
+
+        $this->assertCount(1, $submitRes->json('card.submission_links'));
+        $this->assertCount(1, $submitRes->json('card.submission_attachments'));
+        $this->assertSame('Completed both desktop and mobile layouts.', $submitRes->json('card.submission_notes'));
     }
 }

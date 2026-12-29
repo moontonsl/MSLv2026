@@ -1,5 +1,6 @@
 import BaseModal from '@/Components/Admin/BaseModal';
 import {
+    DELIVERABLE_OPTIONS,
     getInitials,
     getTitleBadgeClass,
     LABEL_COLOR_CLASSES,
@@ -12,8 +13,13 @@ import {
     Calendar,
     CheckCircle2,
     CheckSquare,
+    ExternalLink,
+    FileCheck2,
+    FileText,
     Hand,
+    Link2,
     MessageSquare,
+    Paperclip,
     Plus,
     RotateCcw,
     Save,
@@ -21,9 +27,18 @@ import {
     Square,
     Tag,
     Trash2,
+    Undo2,
+    Upload,
     Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+
+function isImageAttachment(att) {
+    return (
+        String(att?.mime || '').startsWith('image/') ||
+        /\.(png|jpe?g|gif|webp|svg)$/i.test(String(att?.name || att?.url || ''))
+    );
+}
 
 export default function CardDetailModal({
     isOpen,
@@ -43,6 +58,7 @@ export default function CardDetailModal({
     onCardUpdated,
     onCardMoved,
     onCardDeleted,
+    onOpenSubmitModal,
 }) {
     const canModifyTask =
         canManageTasks !== null ? Boolean(canManageTasks) : Boolean(canEdit);
@@ -62,10 +78,20 @@ export default function CardDetailModal({
     const [checklists, setChecklists] = useState([]);
     const [comments, setComments] = useState([]);
 
+    const [referenceLinks, setReferenceLinks] = useState([]);
+    const [referenceAttachments, setReferenceAttachments] = useState([]);
+    const [newRefLabel, setNewRefLabel] = useState('');
+    const [newRefUrl, setNewRefUrl] = useState('');
+    const [uploadingRef, setUploadingRef] = useState(false);
+
+    const [requiredDeliverables, setRequiredDeliverables] = useState([]);
+    const [deliverableInstructions, setDeliverableInstructions] = useState('');
+
     const [newCheckTitle, setNewCheckTitle] = useState('');
     const [newComment, setNewComment] = useState('');
     const [saving, setSaving] = useState(false);
     const [actionBusy, setActionBusy] = useState(false);
+    const [actionError, setActionError] = useState('');
     const [revisionOpen, setRevisionOpen] = useState(false);
     const [revisionNote, setRevisionNote] = useState('');
 
@@ -81,8 +107,25 @@ export default function CardDetailModal({
         );
         setChecklists(Array.isArray(card.checklists) ? card.checklists : []);
         setComments(Array.isArray(card.comments) ? card.comments : []);
+        setReferenceLinks(
+            Array.isArray(card.reference_links) ? card.reference_links : [],
+        );
+        setReferenceAttachments(
+            Array.isArray(card.reference_attachments)
+                ? card.reference_attachments
+                : [],
+        );
+        setRequiredDeliverables(
+            Array.isArray(card.required_deliverables)
+                ? card.required_deliverables
+                : [],
+        );
+        setDeliverableInstructions(card.deliverable_instructions || '');
+        setNewRefLabel('');
+        setNewRefUrl('');
         setNewCheckTitle('');
         setNewComment('');
+        setActionError('');
         setRevisionOpen(false);
         setRevisionNote('');
     }, [card]);
@@ -96,6 +139,21 @@ export default function CardDetailModal({
     const handleSave = async () => {
         if (!canModifyTask || !title.trim()) return;
         setSaving(true);
+        setActionError('');
+
+        let nextRefLinks = [...referenceLinks];
+        if (newRefUrl.trim()) {
+            const raw = newRefUrl.trim();
+            const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+            const label =
+                newRefLabel.trim() ||
+                url.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+            nextRefLinks.push({ label, url });
+            setReferenceLinks(nextRefLinks);
+            setNewRefLabel('');
+            setNewRefUrl('');
+        }
+
         try {
             const { data } = await axios.patch(baseUrl, {
                 title: title.trim(),
@@ -104,11 +162,61 @@ export default function CardDetailModal({
                 due_date: dueDate || null,
                 labels,
                 assignee_ids: assigneeIds,
+                reference_links: nextRefLinks,
+                reference_attachments: referenceAttachments,
+                required_deliverables: requiredDeliverables,
+                deliverable_instructions: deliverableInstructions.trim() || null,
             });
             onCardUpdated?.(data.card);
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleAddReferenceLink = () => {
+        if (!canModifyTask || !newRefUrl.trim()) return;
+        const raw = newRefUrl.trim();
+        const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+        const label =
+            newRefLabel.trim() ||
+            url.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+        setReferenceLinks((prev) => [...prev, { label, url }]);
+        setNewRefLabel('');
+        setNewRefUrl('');
+    };
+
+    const handleUploadReferenceFiles = async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!canModifyTask || files.length === 0) return;
+
+        setUploadingRef(true);
+        setActionError('');
+        try {
+            const fd = new FormData();
+            files.forEach((f) => fd.append('reference_files[]', f));
+            const { data } = await axios.post(
+                `${baseUrl}/reference-files`,
+                fd,
+                { headers: { 'Content-Type': 'multipart/form-data' } },
+            );
+            setReferenceAttachments(data.card.reference_attachments || []);
+            onCardUpdated?.(data.card);
+        } catch (err) {
+            setActionError(
+                err?.response?.data?.message ||
+                    'Failed to upload reference file.',
+            );
+        } finally {
+            setUploadingRef(false);
+        }
+    };
+
+    const toggleDeliverable = (id) => {
+        if (!canModifyTask) return;
+        setRequiredDeliverables((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+        );
     };
 
     const toggleLabel = (preset) => {
@@ -189,22 +297,31 @@ export default function CardDetailModal({
     const handleGrabTask = async () => {
         if (actionBusy) return;
         setActionBusy(true);
+        setActionError('');
         try {
             const { data } = await axios.post(`${baseUrl}/grab`);
             onCardMoved?.(data.card);
             onClose();
+        } catch (err) {
+            setActionError(err?.response?.data?.message || 'Failed to grab task.');
         } finally {
             setActionBusy(false);
         }
     };
 
-    const handleSubmitForReview = async () => {
+    const handleReleaseTask = async () => {
         if (actionBusy) return;
         setActionBusy(true);
+        setActionError('');
         try {
-            const { data } = await axios.post(`${baseUrl}/submit-review`);
+            const { data } = await axios.post(`${baseUrl}/release`);
             onCardMoved?.(data.card);
             onClose();
+        } catch (err) {
+            setActionError(
+                err?.response?.data?.message ||
+                    'Cannot return this task to the Task board.',
+            );
         } finally {
             setActionBusy(false);
         }
@@ -213,6 +330,7 @@ export default function CardDetailModal({
     const handleReviewDecision = async (decision) => {
         if (actionBusy) return;
         setActionBusy(true);
+        setActionError('');
         try {
             const { data } = await axios.post(`${baseUrl}/review`, {
                 decision,
@@ -239,10 +357,29 @@ export default function CardDetailModal({
             ? Math.round((completedChecks / checklists.length) * 100)
             : 0;
 
+    const submissionLinks = Array.isArray(card.submission_links)
+        ? card.submission_links
+        : [];
+    const submissionAttachments = Array.isArray(card.submission_attachments)
+        ? card.submission_attachments
+        : [];
+    const hasSubmissionOutput =
+        submissionLinks.length > 0 ||
+        submissionAttachments.length > 0 ||
+        Boolean((card.submission_notes || '').trim());
+
+    const hasStartedProgress = completedChecks > 0 || hasSubmissionOutput;
+
     const showMemberGrab =
-        isMember && (listStage === 'task' || (listStage === 'revision' && isAssignedToMe));
+        isMember &&
+        (listStage === 'task' || (listStage === 'revision' && isAssignedToMe));
     const showMemberSubmit =
         isMember && listStage === 'in_progress' && isAssignedToMe;
+    const showMemberRelease =
+        isMember &&
+        listStage === 'in_progress' &&
+        isAssignedToMe &&
+        !hasStartedProgress;
     const showLeaderReview = canReviewTasks && listStage === 'in_review';
 
     return (
@@ -285,15 +422,30 @@ export default function CardDetailModal({
                             </button>
                         ) : null}
 
+                        {showMemberRelease ? (
+                            <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={handleReleaseTask}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-500/40 bg-zinc-700/30 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700/60 disabled:opacity-50"
+                            >
+                                <Undo2 className="h-3.5 w-3.5" />
+                                Return to Task
+                            </button>
+                        ) : null}
+
                         {showMemberSubmit ? (
                             <button
                                 type="button"
                                 disabled={actionBusy}
-                                onClick={handleSubmitForReview}
+                                onClick={() => {
+                                    onClose();
+                                    onOpenSubmitModal?.(card);
+                                }}
                                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-black hover:bg-emerald-400 disabled:opacity-50"
                             >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                Submit for Checking (In Review)
+                                Submit for Checking
                             </button>
                         ) : null}
                     </div>
@@ -322,6 +474,12 @@ export default function CardDetailModal({
             }
         >
             <div className="space-y-4">
+                {actionError ? (
+                    <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+                        {actionError}
+                    </div>
+                ) : null}
+
                 {/* Revision Note Alert */}
                 {card.revision_note ? (
                     <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
@@ -346,8 +504,9 @@ export default function CardDetailModal({
                                     Team Leader Review Required
                                 </p>
                                 <p className="text-[11px] text-zinc-300">
-                                    Approve to mark as Done, or return to
-                                    Backlog / Revision with notes.
+                                    Check the submitted output below, then
+                                    approve to mark Done or return to Backlog /
+                                    Revision.
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -402,6 +561,98 @@ export default function CardDetailModal({
                     </div>
                 ) : null}
 
+                {/* Submitted Output & Proof (Visible whenever member submitted proof) */}
+                {hasSubmissionOutput ? (
+                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                                <FileCheck2 className="h-4 w-4" />
+                                Submitted Output &amp; Proof
+                            </span>
+                            {card.submitter_name || card.submitted_at ? (
+                                <span className="text-[11px] text-zinc-400">
+                                    {card.submitter_name
+                                        ? `By ${card.submitter_name}`
+                                        : ''}
+                                    {card.submitted_at
+                                        ? ` · ${card.submitted_at}`
+                                        : ''}
+                                </span>
+                            ) : null}
+                        </div>
+
+                        {submissionLinks.length > 0 ? (
+                            <div className="space-y-1.5">
+                                {submissionLinks.map((lnk, idx) => (
+                                    <a
+                                        key={`sub-lnk-${idx}`}
+                                        href={lnk.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-sky-500/25 bg-black/30 px-3 py-2 text-xs text-sky-300 transition hover:border-sky-400/60"
+                                    >
+                                        <span className="flex min-w-0 items-center gap-2">
+                                            <Link2 className="h-3.5 w-3.5 shrink-0" />
+                                            <span className="truncate font-semibold">
+                                                {lnk.label}
+                                            </span>
+                                            <span className="truncate text-[10px] text-zinc-400">
+                                                {lnk.url}
+                                            </span>
+                                        </span>
+                                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                    </a>
+                                ))}
+                            </div>
+                        ) : null}
+
+                        {submissionAttachments.length > 0 ? (
+                            <div className="grid gap-2 sm:grid-cols-2">
+                                {submissionAttachments.map((att, idx) => (
+                                    <a
+                                        key={`sub-att-${idx}`}
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-zinc-200 transition hover:border-emerald-400/50"
+                                    >
+                                        {isImageAttachment(att) ? (
+                                            <img
+                                                src={att.url}
+                                                alt={att.name}
+                                                className="h-10 w-10 shrink-0 rounded object-cover"
+                                            />
+                                        ) : (
+                                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-white/10 text-emerald-300">
+                                                <FileText className="h-5 w-5" />
+                                            </span>
+                                        )}
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate font-semibold text-white">
+                                                {att.name}
+                                            </p>
+                                            <p className="text-[10px] text-emerald-300">
+                                                Open / Download
+                                            </p>
+                                        </div>
+                                    </a>
+                                ))}
+                            </div>
+                        ) : null}
+
+                        {card.submission_notes ? (
+                            <div className="rounded-lg bg-black/30 px-3 py-2 text-xs text-zinc-200">
+                                <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                                    Output Notes
+                                </p>
+                                <p className="whitespace-pre-wrap">
+                                    {card.submission_notes}
+                                </p>
+                            </div>
+                        ) : null}
+                    </div>
+                ) : null}
+
                 <div className="grid gap-6 lg:grid-cols-3">
                     {/* Main Column */}
                     <div className="space-y-5 lg:col-span-2">
@@ -423,14 +674,242 @@ export default function CardDetailModal({
                                 Description
                             </label>
                             <textarea
-                                rows={4}
+                                rows={3}
                                 disabled={!canModifyTask}
                                 value={description}
                                 onChange={(e) => setDescription(e.target.value)}
-                                placeholder="Add details, acceptance criteria, reference links, or notes..."
+                                placeholder="Add details, acceptance criteria, or notes..."
                                 className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#FBBF24] disabled:opacity-75"
                             />
                         </div>
+
+                        {/* Reference Links & Reference Attachments */}
+                        {canModifyTask ||
+                        referenceLinks.length > 0 ||
+                        referenceAttachments.length > 0 ? (
+                            <div className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+                                        <Paperclip className="h-4 w-4" />
+                                        References (Links &amp; Files)
+                                    </span>
+                                    {canModifyTask ? (
+                                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25">
+                                            <Upload className="h-3 w-3" />
+                                            {uploadingRef
+                                                ? 'Uploading...'
+                                                : '+ Upload File'}
+                                            <input
+                                                type="file"
+                                                multiple
+                                                disabled={uploadingRef}
+                                                onChange={
+                                                    handleUploadReferenceFiles
+                                                }
+                                                className="hidden"
+                                            />
+                                        </label>
+                                    ) : null}
+                                </div>
+
+                                {referenceLinks.length > 0 ? (
+                                    <div className="space-y-1.5">
+                                        {referenceLinks.map((lnk, idx) => (
+                                            <div
+                                                key={`ref-lnk-${idx}`}
+                                                className="flex items-center justify-between gap-2 rounded-lg bg-black/30 px-3 py-1.5 text-xs"
+                                            >
+                                                <a
+                                                    href={lnk.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="flex min-w-0 items-center gap-1.5 text-sky-300 hover:underline"
+                                                >
+                                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                                    <span className="truncate font-semibold">
+                                                        {lnk.label}
+                                                    </span>
+                                                    <span className="truncate text-[10px] text-zinc-500">
+                                                        ({lnk.url})
+                                                    </span>
+                                                </a>
+                                                {canModifyTask ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setReferenceLinks(
+                                                                (prev) =>
+                                                                    prev.filter(
+                                                                        (_, i) =>
+                                                                            i !==
+                                                                            idx,
+                                                                    ),
+                                                            )
+                                                        }
+                                                        className="shrink-0 text-zinc-500 hover:text-rose-400"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                    </button>
+                                                ) : null}
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : null}
+
+                                {referenceAttachments.length > 0 ? (
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {referenceAttachments.map((att, idx) => (
+                                            <div
+                                                key={`ref-att-${idx}`}
+                                                className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/30 p-2 text-xs"
+                                            >
+                                                <a
+                                                    href={att.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="flex min-w-0 flex-1 items-center gap-2 text-zinc-200 hover:text-sky-300"
+                                                >
+                                                    {isImageAttachment(att) ? (
+                                                        <img
+                                                            src={att.url}
+                                                            alt={att.name}
+                                                            className="h-8 w-8 shrink-0 rounded object-cover"
+                                                        />
+                                                    ) : (
+                                                        <FileText className="h-4 w-4 shrink-0 text-sky-300" />
+                                                    )}
+                                                    <span className="truncate">
+                                                        {att.name}
+                                                    </span>
+                                                </a>
+                                                {canModifyTask ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setReferenceAttachments(
+                                                                (prev) =>
+                                                                    prev.filter(
+                                                                        (_, i) =>
+                                                                            i !==
+                                                                            idx,
+                                                                    ),
+                                                            )
+                                                        }
+                                                        className="shrink-0 text-zinc-500 hover:text-rose-400"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                    </button>
+                                                ) : null}
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : null}
+
+                                {canModifyTask ? (
+                                    <div className="grid gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-5">
+                                        <input
+                                            type="text"
+                                            value={newRefLabel}
+                                            onChange={(e) =>
+                                                setNewRefLabel(e.target.value)
+                                            }
+                                            placeholder="Label (e.g. Figma)"
+                                            className="rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400 sm:col-span-2"
+                                        />
+                                        <div className="flex gap-1.5 sm:col-span-3">
+                                            <input
+                                                type="text"
+                                                value={newRefUrl}
+                                                onChange={(e) =>
+                                                    setNewRefUrl(e.target.value)
+                                                }
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        handleAddReferenceLink();
+                                                    }
+                                                }}
+                                                placeholder="Reference URL (https://...)"
+                                                className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={handleAddReferenceLink}
+                                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 hover:text-black"
+                                            >
+                                                <Plus className="h-3.5 w-3.5" />
+                                                Add
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : null}
+                            </div>
+                        ) : null}
+
+                        {/* Required Proof / Deliverables Configuration */}
+                        {canModifyTask ||
+                        requiredDeliverables.length > 0 ||
+                        deliverableInstructions ? (
+                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-4">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+                                    <FileCheck2 className="h-4 w-4" />
+                                    Required Proof on Submission
+                                </span>
+
+                                <div className="flex flex-wrap gap-2">
+                                    {DELIVERABLE_OPTIONS.map((opt) => {
+                                        const active =
+                                            requiredDeliverables.includes(
+                                                opt.id,
+                                            );
+                                        if (!canModifyTask && !active) {
+                                            return null;
+                                        }
+                                        return (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                disabled={!canModifyTask}
+                                                onClick={() =>
+                                                    toggleDeliverable(opt.id)
+                                                }
+                                                title={opt.hint}
+                                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-default ${
+                                                    active
+                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/15 text-[#FBBF24]'
+                                                        : 'border-white/10 bg-black/25 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                                                }`}
+                                            >
+                                                {active ? (
+                                                    <CheckSquare className="h-3.5 w-3.5" />
+                                                ) : (
+                                                    <Square className="h-3.5 w-3.5" />
+                                                )}
+                                                {opt.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {canModifyTask ? (
+                                    <input
+                                        type="text"
+                                        value={deliverableInstructions}
+                                        onChange={(e) =>
+                                            setDeliverableInstructions(
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="Optional proof hint (e.g. Paste Figma link or upload final poster screenshot)"
+                                        className="w-full rounded-lg border border-white/10 bg-[#121216] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
+                                    />
+                                ) : deliverableInstructions ? (
+                                    <p className="text-xs text-zinc-300">
+                                        {deliverableInstructions}
+                                    </p>
+                                ) : null}
+                            </div>
+                        ) : null}
 
                         {/* Checklist Section */}
                         <div className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4">

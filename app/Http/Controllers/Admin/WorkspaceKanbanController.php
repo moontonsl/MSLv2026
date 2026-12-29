@@ -14,10 +14,13 @@ use App\Models\WorkspaceList;
 use App\Support\WorkspaceActorResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 class WorkspaceKanbanController extends Controller
 {
+    private const ALLOWED_ATTACHMENT_MIMES = 'jpg,jpeg,png,gif,webp,pdf,doc,docx,xls,xlsx,ppt,pptx,csv,txt,zip,mp4,mov';
+
     private function authorizeBoardEdit(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
@@ -55,6 +58,30 @@ class WorkspaceKanbanController extends Controller
     }
 
     /**
+     * Decode an input that may arrive as either an array (JSON body) or JSON string (multipart/form-data).
+     */
+    private function decodeArrayInput(Request $request, string $key): ?array
+    {
+        if (! $request->has($key)) {
+            return null;
+        }
+
+        $raw = $request->input($key);
+        if (is_array($raw)) {
+            return $raw;
+        }
+
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        return [];
+    }
+
+    /**
      * Filter out Super Admins so they can never be assigned as task assignees.
      *
      * @param  array<int, int|string>  $assigneeIds
@@ -80,6 +107,121 @@ class WorkspaceKanbanController extends Controller
             ->map(fn ($id) => (int) $id)
             ->values()
             ->all();
+    }
+
+    /**
+     * Clean and normalize an array of { label, url } links.
+     *
+     * @param  array<int, mixed>  $rawLinks
+     * @return array<int, array{label: string, url: string}>
+     */
+    private function sanitizeLinks(array $rawLinks, string $defaultLabel = 'Link'): array
+    {
+        $clean = [];
+        foreach ($rawLinks as $entry) {
+            if (is_string($entry)) {
+                $url = trim($entry);
+                $label = '';
+            } elseif (is_array($entry)) {
+                $url = trim((string) ($entry['url'] ?? ''));
+                $label = trim((string) ($entry['label'] ?? ''));
+            } else {
+                continue;
+            }
+
+            if ($url === '') {
+                continue;
+            }
+
+            if (! preg_match('#^https?://#i', $url)) {
+                $url = 'https://' . $url;
+            }
+
+            if (! filter_var($url, FILTER_VALIDATE_URL)) {
+                continue;
+            }
+
+            if ($label === '') {
+                $host = parse_url($url, PHP_URL_HOST);
+                $label = $host ? preg_replace('/^www\./i', '', $host) : $defaultLabel;
+            }
+
+            $clean[] = [
+                'label' => mb_substr($label, 0, 120),
+                'url' => mb_substr($url, 0, 2000),
+            ];
+        }
+
+        return array_slice($clean, 0, 20);
+    }
+
+    /**
+     * @param  array<int, mixed>  $rawTypes
+     * @return array<int, string>
+     */
+    private function sanitizeDeliverableTypes(array $rawTypes): array
+    {
+        return collect($rawTypes)
+            ->map(fn ($v) => mb_strtolower(trim((string) $v)))
+            ->filter(fn (string $v) => in_array($v, WorkspaceCard::DELIVERABLE_TYPES, true))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, UploadedFile>  $files
+     * @return array<int, array{name: string, path: string, url: string, mime: string, size: int}>
+     */
+    private function storeUploadedFiles(array $files, string $subfolder): array
+    {
+        $stored = [];
+        foreach ($files as $file) {
+            if (! ($file instanceof UploadedFile) || ! $file->isValid()) {
+                continue;
+            }
+
+            $path = $file->store("workspace-attachments/{$subfolder}", 'public');
+            $stored[] = [
+                'name' => mb_substr($file->getClientOriginalName(), 0, 180),
+                'path' => $path,
+                'url' => '/storage/' . ltrim($path, '/'),
+                'mime' => (string) ($file->getClientMimeType() ?: 'application/octet-stream'),
+                'size' => (int) ($file->getSize() ?: 0),
+            ];
+        }
+
+        return $stored;
+    }
+
+    /**
+     * Clean preserved attachment metadata entries sent from the client.
+     *
+     * @param  array<int, mixed>  $rawAttachments
+     * @return array<int, array{name: string, path: string, url: string, mime: string, size: int}>
+     */
+    private function sanitizeExistingAttachments(array $rawAttachments): array
+    {
+        $clean = [];
+        foreach ($rawAttachments as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $url = trim((string) ($item['url'] ?? ''));
+            $name = trim((string) ($item['name'] ?? ''));
+            if ($url === '' || $name === '') {
+                continue;
+            }
+            $clean[] = [
+                'name' => mb_substr($name, 0, 180),
+                'path' => (string) ($item['path'] ?? ''),
+                'url' => mb_substr($url, 0, 2000),
+                'mime' => (string) ($item['mime'] ?? 'application/octet-stream'),
+                'size' => (int) ($item['size'] ?? 0),
+            ];
+        }
+
+        return $clean;
     }
 
     private function findWorkflowList(WorkspaceBoard $board, array $keywords, ?WorkspaceList $fallback = null): ?WorkspaceList
@@ -114,6 +256,13 @@ class WorkspaceKanbanController extends Controller
         return str_contains($t, 'progress') || str_contains($t, 'ongoing') || str_contains($t, 'doing');
     }
 
+    private function isTaskColumn(WorkspaceList $list): bool
+    {
+        $t = mb_strtolower($list->title);
+
+        return str_contains($t, 'task') || str_contains($t, 'to do');
+    }
+
     private function isTaskOrRevisionList(WorkspaceList $list): bool
     {
         return WorkspaceActorResolver::classifyListStatus($list->title) === 'pending';
@@ -126,6 +275,40 @@ class WorkspaceKanbanController extends Controller
             ->all();
 
         return in_array((int) $user->id, $ids, true);
+    }
+
+    private function cardHasStartedProgress(WorkspaceCard $card): bool
+    {
+        if ($card->checklists()->where('is_completed', true)->exists()) {
+            return true;
+        }
+
+        if (! empty($card->submission_links) || ! empty($card->submission_attachments) || trim((string) $card->submission_notes) !== '') {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function validateRequiredDeliverables(
+        array $requiredDeliverables,
+        array $links,
+        array $attachments,
+        ?string $notes
+    ): ?string {
+        if (in_array('link', $requiredDeliverables, true) && count($links) === 0) {
+            return 'This task requires at least one proof link (URL) before submitting for checking.';
+        }
+
+        if (in_array('attachment', $requiredDeliverables, true) && count($attachments) === 0) {
+            return 'This task requires at least one proof attachment before submitting for checking.';
+        }
+
+        if (in_array('notes', $requiredDeliverables, true) && trim((string) $notes) === '') {
+            return 'This task requires summary/output notes before submitting for checking.';
+        }
+
+        return null;
     }
 
     public function storeList(Request $request, Workspace $workspace, WorkspaceBoard $board): JsonResponse
@@ -217,28 +400,33 @@ class WorkspaceKanbanController extends Controller
     }
 
     /**
-     * Create a task:
-     * - Super Admin & Team Leader create APPROVED tasks directly (with multiple assignees allowed).
-     * - Regular Members propose tasks with approval_status = 'pending_approval' (for Team Leader / Super Admin approval).
+     * Create a task (supports JSON OR multipart/form-data with reference_files[]):
+     * - Super Admin & Team Leader create APPROVED tasks directly (with references, required deliverables & multiple assignees).
+     * - Regular Members propose tasks with approval_status = 'pending_approval'.
      */
     public function storeCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceList $list): JsonResponse
     {
         $admin = $this->authorizeTaskCreate($request, $workspace, $board);
         abort_unless($list->board_id === $board->id, 404);
 
-        $validated = $request->validate([
+        $request->validate([
             'title' => ['required', 'string', 'max:200'],
             'description' => ['nullable', 'string', 'max:10000'],
             'priority' => ['nullable', 'string', 'in:' . implode(',', WorkspaceCard::PRIORITIES)],
-            'labels' => ['nullable', 'array'],
-            'labels.*.name' => ['required', 'string', 'max:48'],
-            'labels.*.color' => ['required', 'string', 'max:32'],
             'due_date' => ['nullable', 'date'],
-            'assignee_ids' => ['nullable', 'array'],
-            'assignee_ids.*' => ['integer'],
-            'checklists' => ['nullable', 'array', 'max:50'],
-            'checklists.*' => ['nullable', 'string', 'max:255'],
+            'deliverable_instructions' => ['nullable', 'string', 'max:500'],
+            'reference_files' => ['nullable', 'array', 'max:10'],
+            'reference_files.*' => ['file', 'max:20480', 'mimes:' . self::ALLOWED_ATTACHMENT_MIMES],
         ]);
+
+        $labels = collect($this->decodeArrayInput($request, 'labels') ?? [])
+            ->filter(fn ($l) => is_array($l) && ! empty($l['name']) && ! empty($l['color']))
+            ->map(fn ($l) => [
+                'name' => mb_substr(trim((string) $l['name']), 0, 48),
+                'color' => mb_substr(trim((string) $l['color']), 0, 32),
+            ])
+            ->values()
+            ->all();
 
         $isDirectManager = $board->canManageTasks($admin);
         $targetList = $isDirectManager
@@ -247,34 +435,62 @@ class WorkspaceKanbanController extends Controller
 
         $nextPos = ((int) $targetList->cards()->max('position')) + 1;
         $assigneeIds = $isDirectManager
-            ? $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? [])
+            ? $this->sanitizeAssigneeIds($this->decodeArrayInput($request, 'assignee_ids') ?? [])
             : [];
 
-        $checklistTitles = collect($validated['checklists'] ?? [])
+        $checklistTitles = collect($this->decodeArrayInput($request, 'checklists') ?? [])
             ->map(fn ($item) => trim((string) $item))
             ->filter(fn (string $item) => $item !== '')
+            ->take(50)
             ->values();
 
+        $referenceLinks = $this->sanitizeLinks(
+            $this->decodeArrayInput($request, 'reference_links') ?? [],
+            'Reference Link'
+        );
+
+        $referenceAttachments = $this->storeUploadedFiles(
+            $request->file('reference_files', []) ?? [],
+            "board-{$board->id}/references"
+        );
+
+        $requiredDeliverables = $isDirectManager
+            ? $this->sanitizeDeliverableTypes($this->decodeArrayInput($request, 'required_deliverables') ?? [])
+            : [];
+
+        $deliverableInstructions = $isDirectManager && $request->filled('deliverable_instructions')
+            ? trim((string) $request->input('deliverable_instructions'))
+            : null;
+
         $card = DB::transaction(function () use (
+            $request,
             $targetList,
             $board,
-            $validated,
             $nextPos,
+            $labels,
             $assigneeIds,
             $checklistTitles,
+            $referenceLinks,
+            $referenceAttachments,
+            $requiredDeliverables,
+            $deliverableInstructions,
             $admin,
             $isDirectManager
         ) {
             $card = WorkspaceCard::create([
                 'list_id' => $targetList->id,
                 'board_id' => $board->id,
-                'title' => trim($validated['title']),
-                'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
+                'title' => trim((string) $request->input('title')),
+                'description' => $request->filled('description') ? trim((string) $request->input('description')) : null,
                 'position' => $nextPos,
-                'priority' => $validated['priority'] ?? 'medium',
-                'labels' => $validated['labels'] ?? [],
-                'due_date' => $validated['due_date'] ?? null,
+                'priority' => $request->input('priority') ?: 'medium',
+                'labels' => $labels,
+                'due_date' => $request->input('due_date') ?: null,
                 'assignee_ids' => $assigneeIds,
+                'reference_links' => $referenceLinks,
+                'reference_attachments' => $referenceAttachments,
+                'required_deliverables' => $requiredDeliverables,
+                'deliverable_instructions' => $deliverableInstructions,
                 'approval_status' => $isDirectManager ? WorkspaceCard::APPROVAL_APPROVED : WorkspaceCard::APPROVAL_PENDING,
                 'approved_by' => $isDirectManager ? $admin->id : null,
                 'approved_at' => $isDirectManager ? now() : null,
@@ -303,8 +519,34 @@ class WorkspaceKanbanController extends Controller
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ], 201);
+    }
+
+    /**
+     * Upload additional reference attachments to an existing card (Super Admin & Team Leader).
+     */
+    public function uploadReferenceFiles(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        $this->authorizeTaskManage($request, $workspace, $board);
+        abort_unless($card->board_id === $board->id, 404);
+
+        $request->validate([
+            'reference_files' => ['required', 'array', 'min:1', 'max:10'],
+            'reference_files.*' => ['file', 'max:20480', 'mimes:' . self::ALLOWED_ATTACHMENT_MIMES],
+        ]);
+
+        $uploaded = $this->storeUploadedFiles(
+            $request->file('reference_files', []) ?? [],
+            "board-{$board->id}/references"
+        );
+
+        $merged = array_merge($card->reference_attachments ?? [], $uploaded);
+        $card->update(['reference_attachments' => $merged]);
+
+        return response()->json([
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
+        ]);
     }
 
     /**
@@ -337,7 +579,7 @@ class WorkspaceKanbanController extends Controller
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
@@ -406,12 +648,74 @@ class WorkspaceKanbanController extends Controller
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
     /**
-     * Member submits their assigned task for Team Leader checking -> moves to "In Review".
+     * Release / return a grabbed task back to the "Task" column if not yet started
+     * (0 completed checklists and no submitted proof yet).
+     */
+    public function releaseCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
+    {
+        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        abort_unless($card->board_id === $board->id, 404);
+
+        $currentList = $card->list;
+        if (! $currentList || ! $this->isInProgressList($currentList)) {
+            return response()->json([
+                'message' => 'Only tasks currently in "In Progress" can be returned to the Task board.',
+            ], 422);
+        }
+
+        if ($board->isRegularMember($admin) && ! $this->isAssignedToCard($admin, $card)) {
+            abort(403, 'You can only return tasks assigned to you.');
+        }
+
+        if ($this->cardHasStartedProgress($card)) {
+            return response()->json([
+                'message' => 'Cannot return this task because progress or proof has already been added.',
+            ], 422);
+        }
+
+        $taskList = $this->findWorkflowList($board, ['task', 'to do']);
+        abort_unless($taskList !== null, 422, 'No "Task" column found.');
+
+        $remainingAssignees = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
+            ->map(fn ($id) => (int) $id)
+            ->reject(fn (int $id) => $id === (int) $admin->id)
+            ->values()
+            ->all();
+
+        $updates = [
+            'assignee_ids' => $remainingAssignees,
+        ];
+
+        // If nobody else is working on the task, return it to the "Task" column so others can grab it
+        if (empty($remainingAssignees)) {
+            $updates['list_id'] = $taskList->id;
+            $updates['position'] = ((int) $taskList->cards()->max('position')) + 1;
+        }
+
+        $card->update($updates);
+
+        WorkspaceActivity::create([
+            'workspace_id' => $workspace->id,
+            'board_id' => $board->id,
+            'card_id' => $card->id,
+            'admin_user_id' => $admin->id,
+            'action' => 'released_card',
+            'meta' => ['title' => $card->title],
+        ]);
+
+        return response()->json([
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
+        ]);
+    }
+
+    /**
+     * Member submits their assigned task for Team Leader checking -> validates required deliverables & moves to "In Review".
+     * Supports both JSON and multipart/form-data (with submission_files[]).
      */
     public function submitReview(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
     {
@@ -423,6 +727,41 @@ class WorkspaceKanbanController extends Controller
             abort(403, 'Only assigned members can submit this task for checking.');
         }
 
+        $request->validate([
+            'submission_notes' => ['nullable', 'string', 'max:5000'],
+            'submission_files' => ['nullable', 'array', 'max:10'],
+            'submission_files.*' => ['file', 'max:20480', 'mimes:' . self::ALLOWED_ATTACHMENT_MIMES],
+        ]);
+
+        $incomingLinks = $this->decodeArrayInput($request, 'submission_links');
+        $finalLinks = $incomingLinks !== null
+            ? $this->sanitizeLinks($incomingLinks, 'Proof Link')
+            : ($card->submission_links ?? []);
+
+        $existingAttsInput = $this->decodeArrayInput($request, 'existing_submission_attachments');
+        $keptAttachments = $existingAttsInput !== null
+            ? $this->sanitizeExistingAttachments($existingAttsInput)
+            : ($card->submission_attachments ?? []);
+
+        $newUploads = $this->storeUploadedFiles(
+            $request->file('submission_files', []) ?? [],
+            "board-{$board->id}/submissions"
+        );
+        $finalAttachments = array_merge($keptAttachments, $newUploads);
+
+        $finalNotes = $request->has('submission_notes')
+            ? trim((string) $request->input('submission_notes'))
+            : ($card->submission_notes ?? '');
+
+        $required = is_array($card->required_deliverables) ? $card->required_deliverables : [];
+        $missingError = $this->validateRequiredDeliverables($required, $finalLinks, $finalAttachments, $finalNotes);
+        if ($missingError !== null) {
+            return response()->json([
+                'message' => $missingError,
+                'requires_submission' => true,
+            ], 422);
+        }
+
         $reviewList = $this->findWorkflowList($board, ['in review', 'review', 'checking']);
         abort_unless($reviewList !== null, 422, 'No "In Review" column found.');
 
@@ -432,6 +771,11 @@ class WorkspaceKanbanController extends Controller
             'list_id' => $reviewList->id,
             'position' => $nextPos,
             'revision_note' => null,
+            'submission_links' => $finalLinks,
+            'submission_attachments' => $finalAttachments,
+            'submission_notes' => $finalNotes !== '' ? $finalNotes : null,
+            'submitted_by' => $admin->id,
+            'submitted_at' => now(),
         ]);
 
         WorkspaceActivity::create([
@@ -444,7 +788,7 @@ class WorkspaceKanbanController extends Controller
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
@@ -515,7 +859,7 @@ class WorkspaceKanbanController extends Controller
         }
 
         return response()->json([
-            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
@@ -535,10 +879,23 @@ class WorkspaceKanbanController extends Controller
             'assignee_ids.*' => ['integer'],
             'due_date' => ['nullable', 'date'],
             'cover_color' => ['nullable', 'string', 'max:32'],
+            'reference_links' => ['nullable', 'array'],
+            'reference_attachments' => ['nullable', 'array'],
+            'required_deliverables' => ['nullable', 'array'],
+            'deliverable_instructions' => ['nullable', 'string', 'max:500'],
         ]);
 
         if (array_key_exists('assignee_ids', $validated)) {
             $validated['assignee_ids'] = $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? []);
+        }
+        if (array_key_exists('reference_links', $validated)) {
+            $validated['reference_links'] = $this->sanitizeLinks($validated['reference_links'] ?? [], 'Reference Link');
+        }
+        if (array_key_exists('reference_attachments', $validated)) {
+            $validated['reference_attachments'] = $this->sanitizeExistingAttachments($validated['reference_attachments'] ?? []);
+        }
+        if (array_key_exists('required_deliverables', $validated)) {
+            $validated['required_deliverables'] = $this->sanitizeDeliverableTypes($validated['required_deliverables'] ?? []);
         }
 
         $card->update($validated);
@@ -553,7 +910,7 @@ class WorkspaceKanbanController extends Controller
         ]);
 
         return response()->json([
-            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
@@ -583,11 +940,41 @@ class WorkspaceKanbanController extends Controller
             if ($sourceList && ($this->isDoneList($sourceList) || $this->isReviewList($sourceList))) {
                 abort(403, 'Tasks in In Review or Done can only be moved by the Team Leader.');
             }
-            if ($this->isReviewList($targetList) && ! $this->isAssignedToCard($admin, $card)) {
-                abort(403, 'Only assigned members can submit this task to In Review.');
+            if ($this->isReviewList($targetList)) {
+                if (! $this->isAssignedToCard($admin, $card)) {
+                    abort(403, 'Only assigned members can submit this task to In Review.');
+                }
+                $missingError = $this->validateRequiredDeliverables(
+                    is_array($card->required_deliverables) ? $card->required_deliverables : [],
+                    $card->submission_links ?? [],
+                    $card->submission_attachments ?? [],
+                    $card->submission_notes
+                );
+                if ($missingError !== null) {
+                    return response()->json([
+                        'message' => $missingError,
+                        'requires_submission' => true,
+                    ], 422);
+                }
+            }
+            if ($sourceList && $this->isInProgressList($sourceList) && $this->isTaskColumn($targetList)) {
+                if (! $this->isAssignedToCard($admin, $card)) {
+                    abort(403, 'Only assigned members can return this task.');
+                }
+                if ($this->cardHasStartedProgress($card)) {
+                    return response()->json([
+                        'message' => 'Cannot return this task because progress or proof has already been added.',
+                    ], 422);
+                }
+                $remaining = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
+                    ->map(fn ($id) => (int) $id)
+                    ->reject(fn (int $id) => $id === (int) $admin->id)
+                    ->values()
+                    ->all();
+                $card->assignee_ids = $remaining;
+                $card->save();
             }
             if ($this->isInProgressList($targetList) && ! $this->isAssignedToCard($admin, $card)) {
-                // Grabbing from Task / Backlog -> auto-assign member
                 $nextAssignees = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
                     ->map(fn ($id) => (int) $id)
                     ->push((int) $admin->id)
@@ -654,7 +1041,7 @@ class WorkspaceKanbanController extends Controller
 
         return response()->json([
             'success' => true,
-            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'checklists', 'comments.author'])),
+            'card' => $this->formatCard($card->fresh()->load(['creator:id,name', 'submitter:id,name', 'checklists', 'comments.author'])),
         ]);
     }
 
@@ -797,6 +1184,16 @@ class WorkspaceKanbanController extends Controller
             'cover_color' => $card->cover_color,
             'approval_status' => $card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED,
             'revision_note' => $card->revision_note,
+            'reference_links' => $card->reference_links ?? [],
+            'reference_attachments' => $card->reference_attachments ?? [],
+            'required_deliverables' => $card->required_deliverables ?? [],
+            'deliverable_instructions' => $card->deliverable_instructions,
+            'submission_links' => $card->submission_links ?? [],
+            'submission_attachments' => $card->submission_attachments ?? [],
+            'submission_notes' => $card->submission_notes,
+            'submitted_by' => $card->submitted_by,
+            'submitter_name' => $card->submitter?->name,
+            'submitted_at' => $card->submitted_at?->diffForHumans(),
             'created_by' => $card->created_by,
             'creator_name' => $card->creator?->name ?? 'Unknown',
             'created_at' => $card->created_at?->toIso8601String(),

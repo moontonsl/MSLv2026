@@ -135,6 +135,24 @@ export const LABEL_COLOR_CLASSES = {
     violet: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
 };
 
+export const DELIVERABLE_OPTIONS = [
+    {
+        id: 'link',
+        label: 'Link / URL',
+        hint: 'e.g. Figma, GitHub PR, Staging/Live URL, Google Drive, Canva, Social Post',
+    },
+    {
+        id: 'attachment',
+        label: 'Attachment / Proof File',
+        hint: 'e.g. Screenshot, PDF, Poster, Video, Sheet, Signed Form',
+    },
+    {
+        id: 'notes',
+        label: 'Summary / Output Notes',
+        hint: 'e.g. Written update, metrics, event recap, or handoff notes',
+    },
+];
+
 export const WORKSPACE_ACCENTS = [
     { id: 'amber', label: 'Gold', dot: 'bg-amber-400' },
     { id: 'emerald', label: 'Emerald', dot: 'bg-emerald-400' },
@@ -179,6 +197,8 @@ export function formatActivityMessage(activity) {
             return `declined proposed task "${meta.title || ''}"`;
         case 'grabbed_card':
             return `grabbed task "${meta.title || ''}" → ${meta.to || 'In Progress'}`;
+        case 'released_card':
+            return `returned "${meta.title || ''}" back to Task`;
         case 'submitted_for_review':
             return `submitted "${meta.title || ''}" for Team Leader checking`;
         case 'approved_review':

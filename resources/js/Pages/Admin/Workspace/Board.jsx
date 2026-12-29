@@ -1,9 +1,11 @@
 import BaseModal from '@/Components/Admin/BaseModal';
 import DeleteConfirmationModal from '@/Components/Admin/DeleteConfirmationModal';
 import CardDetailModal from '@/Components/Admin/Workspace/CardDetailModal';
+import SubmitTaskModal from '@/Components/Admin/Workspace/SubmitTaskModal';
 import {
     ACCESS_ROLE_STYLES,
     BOARD_COVER_THEMES,
+    DELIVERABLE_OPTIONS,
     formatActivityMessage,
     getInitials,
     getTitleBadgeClass,
@@ -21,9 +23,12 @@ import {
     CheckSquare,
     Clock,
     Eye,
+    FileCheck2,
     Hand,
+    Link2,
     Lock,
     MessageSquare,
+    Paperclip,
     Plus,
     RotateCcw,
     Search,
@@ -31,6 +36,8 @@ import {
     Square,
     Star,
     Trash2,
+    Undo2,
+    Upload,
     UserPlus,
     Users,
     X,
@@ -90,8 +97,17 @@ export default function WorkspaceBoard({
     const [taskAssigneeIds, setTaskAssigneeIds] = useState([]);
     const [taskChecklists, setTaskChecklists] = useState([]);
     const [taskChecklistInput, setTaskChecklistInput] = useState('');
+    const [taskReferenceLinks, setTaskReferenceLinks] = useState([]);
+    const [taskRefLabel, setTaskRefLabel] = useState('');
+    const [taskRefUrl, setTaskRefUrl] = useState('');
+    const [taskReferenceFiles, setTaskReferenceFiles] = useState([]);
+    const [taskRequiredDeliverables, setTaskRequiredDeliverables] = useState([]);
+    const [taskDeliverableHint, setTaskDeliverableHint] = useState('');
     const [taskSubmitting, setTaskSubmitting] = useState(false);
     const [taskError, setTaskError] = useState('');
+
+    // Member Submit for Checking Modal target
+    const [submitModalCard, setSubmitModalCard] = useState(null);
 
     // Inline quick-revision modal for Team Leader returning an In Review task
     const [revisionTarget, setRevisionTarget] = useState(null);
@@ -232,8 +248,32 @@ export default function WorkspaceBoard({
         setTaskAssigneeIds([]);
         setTaskChecklists([]);
         setTaskChecklistInput('');
+        setTaskReferenceLinks([]);
+        setTaskRefLabel('');
+        setTaskRefUrl('');
+        setTaskReferenceFiles([]);
+        setTaskRequiredDeliverables([]);
+        setTaskDeliverableHint('');
         setTaskError('');
         setCreateTaskOpen(true);
+    };
+
+    const addDraftReferenceLink = () => {
+        const raw = taskRefUrl.trim();
+        if (!raw) return;
+        const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+        const label =
+            taskRefLabel.trim() ||
+            url.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+        setTaskReferenceLinks((prev) => [...prev, { label, url }]);
+        setTaskRefLabel('');
+        setTaskRefUrl('');
+    };
+
+    const toggleTaskRequiredDeliverable = (id) => {
+        setTaskRequiredDeliverables((prev) =>
+            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+        );
     };
 
     const addDraftChecklistItem = () => {
@@ -278,18 +318,54 @@ export default function WorkspaceBoard({
         const finalChecklists = pendingChecklist
             ? [...taskChecklists, pendingChecklist]
             : taskChecklists;
+
+        let finalRefLinks = [...taskReferenceLinks];
+        if (taskRefUrl.trim()) {
+            const raw = taskRefUrl.trim();
+            const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+            const label =
+                taskRefLabel.trim() ||
+                url.replace(/^https?:\/\/(www\.)?/i, '').split('/')[0];
+            finalRefLinks.push({ label, url });
+        }
+
         try {
+            const fd = new FormData();
+            fd.append('title', taskTitle.trim());
+            if (taskDescription.trim()) {
+                fd.append('description', taskDescription.trim());
+            }
+            fd.append('priority', taskPriority);
+            if (taskDueDate) {
+                fd.append('due_date', taskDueDate);
+            }
+            fd.append('labels', JSON.stringify(taskLabels));
+            fd.append(
+                'assignee_ids',
+                JSON.stringify(canManageTasks ? taskAssigneeIds : []),
+            );
+            fd.append('checklists', JSON.stringify(finalChecklists));
+            fd.append('reference_links', JSON.stringify(finalRefLinks));
+            if (canManageTasks) {
+                fd.append(
+                    'required_deliverables',
+                    JSON.stringify(taskRequiredDeliverables),
+                );
+                if (taskDeliverableHint.trim()) {
+                    fd.append(
+                        'deliverable_instructions',
+                        taskDeliverableHint.trim(),
+                    );
+                }
+            }
+            taskReferenceFiles.forEach((file) => {
+                fd.append('reference_files[]', file);
+            });
+
             const { data } = await axios.post(
                 `${apiBase}/lists/${taskListId}/cards`,
-                {
-                    title: taskTitle.trim(),
-                    description: taskDescription.trim() || null,
-                    priority: taskPriority,
-                    due_date: taskDueDate || null,
-                    labels: taskLabels,
-                    assignee_ids: canManageTasks ? taskAssigneeIds : [],
-                    checklists: finalChecklists,
-                },
+                fd,
+                { headers: { 'Content-Type': 'multipart/form-data' } },
             );
             const created = data.card;
             if (created.approval_status === 'pending_approval') {
@@ -344,18 +420,23 @@ export default function WorkspaceBoard({
         }
     };
 
-    const handleQuickSubmitReview = async (e, card) => {
+    const handleQuickRelease = async (e, card) => {
         e.stopPropagation();
         if (workflowBusyId) return;
         setWorkflowBusyId(card.id);
         try {
             const { data } = await axios.post(
-                `${apiBase}/cards/${card.id}/submit-review`,
+                `${apiBase}/cards/${card.id}/release`,
             );
             upsertCardIntoLists(data.card);
         } finally {
             setWorkflowBusyId(null);
         }
+    };
+
+    const handleQuickSubmitReview = (e, card) => {
+        e.stopPropagation();
+        setSubmitModalCard(card);
     };
 
     const handleQuickApproveDone = async (e, card) => {
@@ -493,8 +574,11 @@ export default function WorkspaceBoard({
             if (data?.card) {
                 upsertCardIntoLists(data.card);
             }
-        } catch {
+        } catch (err) {
             router.reload({ only: ['lists'] });
+            if (err?.response?.data?.requires_submission) {
+                setSubmitModalCard(card);
+            }
         }
     };
 
@@ -846,6 +930,29 @@ export default function WorkspaceBoard({
                                         listStage,
                                     );
 
+                                    const hasSubmissionOutput =
+                                        (card.submission_links ?? []).length >
+                                            0 ||
+                                        (card.submission_attachments ?? [])
+                                            .length > 0 ||
+                                        Boolean(
+                                            (
+                                                card.submission_notes || ''
+                                            ).trim(),
+                                        );
+                                    const canReturnToTask =
+                                        isMember &&
+                                        listStage === 'in_progress' &&
+                                        assignedToMe &&
+                                        doneChecks === 0 &&
+                                        !hasSubmissionOutput;
+                                    const refCount =
+                                        (card.reference_links ?? []).length +
+                                        (card.reference_attachments ?? [])
+                                            .length;
+                                    const requiredDeliverables =
+                                        card.required_deliverables ?? [];
+
                                     return (
                                         <div
                                             key={card.id}
@@ -902,6 +1009,29 @@ export default function WorkspaceBoard({
                                                 </div>
                                             ) : null}
 
+                                            {/* Required Deliverable & Reference Hint Badges */}
+                                            {requiredDeliverables.length > 0 ? (
+                                                <div className="mt-2 flex flex-wrap items-center gap-1">
+                                                    {requiredDeliverables.map(
+                                                        (req) => (
+                                                            <span
+                                                                key={req}
+                                                                className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200"
+                                                            >
+                                                                <FileCheck2 className="h-2.5 w-2.5" />
+                                                                Req:{' '}
+                                                                {req === 'link'
+                                                                    ? 'Link'
+                                                                    : req ===
+                                                                        'attachment'
+                                                                      ? 'Proof File'
+                                                                      : 'Notes'}
+                                                            </span>
+                                                        ),
+                                                    )}
+                                                </div>
+                                            ) : null}
+
                                             {/* Card Footer Metadata */}
                                             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                                                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
@@ -915,6 +1045,24 @@ export default function WorkspaceBoard({
                                                         >
                                                             <Calendar className="h-3 w-3" />
                                                             {card.due_date}
+                                                        </span>
+                                                    ) : null}
+                                                    {refCount > 0 ? (
+                                                        <span
+                                                            title="Reference links / files"
+                                                            className="inline-flex items-center gap-1 text-sky-300"
+                                                        >
+                                                            <Paperclip className="h-3 w-3" />
+                                                            {refCount}
+                                                        </span>
+                                                    ) : null}
+                                                    {hasSubmissionOutput ? (
+                                                        <span
+                                                            title="Submitted output / proof attached"
+                                                            className="inline-flex items-center gap-1 text-emerald-400"
+                                                        >
+                                                            <FileCheck2 className="h-3 w-3" />
+                                                            Proof
                                                         </span>
                                                     ) : null}
                                                     {totalChecks > 0 ? (
@@ -956,7 +1104,30 @@ export default function WorkspaceBoard({
                                                                     ];
                                                                 if (!m)
                                                                     return null;
-                                                                return (
+                                                                const hasSubmissionOutput =
+                                        (card.submission_links ?? []).length >
+                                            0 ||
+                                        (card.submission_attachments ?? [])
+                                            .length > 0 ||
+                                        Boolean(
+                                            (
+                                                card.submission_notes || ''
+                                            ).trim(),
+                                        );
+                                    const canReturnToTask =
+                                        isMember &&
+                                        listStage === 'in_progress' &&
+                                        assignedToMe &&
+                                        doneChecks === 0 &&
+                                        !hasSubmissionOutput;
+                                    const refCount =
+                                        (card.reference_links ?? []).length +
+                                        (card.reference_attachments ?? [])
+                                            .length;
+                                    const requiredDeliverables =
+                                        card.required_deliverables ?? [];
+
+                                    return (
                                                                     <span
                                                                         key={id}
                                                                         title={`${m.name} (${m.team_role})`}
@@ -1027,23 +1198,46 @@ export default function WorkspaceBoard({
                                             {isMember &&
                                             listStage === 'in_progress' &&
                                             assignedToMe ? (
-                                                <button
-                                                    type="button"
-                                                    disabled={
-                                                        workflowBusyId ===
-                                                        card.id
-                                                    }
-                                                    onClick={(e) =>
-                                                        handleQuickSubmitReview(
-                                                            e,
-                                                            card,
-                                                        )
-                                                    }
-                                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 py-1.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black disabled:opacity-50"
+                                                <div
+                                                    className={`mt-2.5 grid gap-1.5 ${canReturnToTask ? 'grid-cols-2' : 'grid-cols-1'}`}
                                                 >
-                                                    <CheckCircle2 className="h-3 w-3" />
-                                                    Submit for Checking
-                                                </button>
+                                                    {canReturnToTask ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled={
+                                                                workflowBusyId ===
+                                                                card.id
+                                                            }
+                                                            onClick={(e) =>
+                                                                handleQuickRelease(
+                                                                    e,
+                                                                    card,
+                                                                )
+                                                            }
+                                                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-500/40 bg-zinc-700/30 px-2 py-1.5 text-[10px] font-bold text-zinc-200 transition hover:bg-zinc-600/60 disabled:opacity-50"
+                                                        >
+                                                            <Undo2 className="h-3 w-3" />
+                                                            Return
+                                                        </button>
+                                                    ) : null}
+                                                    <button
+                                                        type="button"
+                                                        disabled={
+                                                            workflowBusyId ===
+                                                            card.id
+                                                        }
+                                                        onClick={(e) =>
+                                                            handleQuickSubmitReview(
+                                                                e,
+                                                                card,
+                                                            )
+                                                        }
+                                                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black disabled:opacity-50"
+                                                    >
+                                                        <CheckCircle2 className="h-3 w-3" />
+                                                        Submit
+                                                    </button>
+                                                </div>
                                             ) : null}
 
                                             {canReviewTasks &&
@@ -1340,6 +1534,203 @@ export default function WorkspaceBoard({
                             </div>
                         </div>
 
+                        {/* References (Links & Files) */}
+                        <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-3.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+                                    <Paperclip className="h-3.5 w-3.5" />
+                                    References (Links &amp; Attachments)
+                                </span>
+                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25">
+                                    <Upload className="h-3 w-3" />
+                                    + File
+                                    <input
+                                        type="file"
+                                        multiple
+                                        onChange={(e) => {
+                                            const picked = Array.from(
+                                                e.target.files || [],
+                                            );
+                                            if (picked.length > 0) {
+                                                setTaskReferenceFiles((prev) => [
+                                                    ...prev,
+                                                    ...picked,
+                                                ]);
+                                            }
+                                            e.target.value = '';
+                                        }}
+                                        className="hidden"
+                                    />
+                                </label>
+                            </div>
+
+                            {taskReferenceLinks.length > 0 ? (
+                                <div className="space-y-1">
+                                    {taskReferenceLinks.map((lnk, idx) => (
+                                        <div
+                                            key={`draft-ref-${idx}`}
+                                            className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 text-xs"
+                                        >
+                                            <span className="flex min-w-0 items-center gap-1.5 text-sky-300">
+                                                <Link2 className="h-3 w-3 shrink-0" />
+                                                <span className="truncate font-semibold">
+                                                    {lnk.label}
+                                                </span>
+                                                <span className="truncate text-[10px] text-zinc-500">
+                                                    ({lnk.url})
+                                                </span>
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setTaskReferenceLinks(
+                                                        (prev) =>
+                                                            prev.filter(
+                                                                (_, i) =>
+                                                                    i !== idx,
+                                                            ),
+                                                    )
+                                                }
+                                                className="shrink-0 text-zinc-500 hover:text-rose-400"
+                                            >
+                                                <Trash2 className="h-3 w-3" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
+
+                            {taskReferenceFiles.length > 0 ? (
+                                <div className="space-y-1">
+                                    {taskReferenceFiles.map((file, idx) => (
+                                        <div
+                                            key={`draft-file-${idx}`}
+                                            className="flex items-center justify-between gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-2.5 py-1.5 text-xs text-zinc-200"
+                                        >
+                                            <span className="flex min-w-0 items-center gap-1.5">
+                                                <Paperclip className="h-3 w-3 shrink-0 text-sky-400" />
+                                                <span className="truncate">
+                                                    {file.name}
+                                                </span>
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setTaskReferenceFiles(
+                                                        (prev) =>
+                                                            prev.filter(
+                                                                (_, i) =>
+                                                                    i !== idx,
+                                                            ),
+                                                    )
+                                                }
+                                                className="shrink-0 text-zinc-500 hover:text-rose-400"
+                                            >
+                                                <Trash2 className="h-3 w-3" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
+
+                            <div className="grid gap-1.5 sm:grid-cols-5">
+                                <input
+                                    type="text"
+                                    value={taskRefLabel}
+                                    onChange={(e) =>
+                                        setTaskRefLabel(e.target.value)
+                                    }
+                                    placeholder="Label (e.g. Figma)"
+                                    className="rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400 sm:col-span-2"
+                                />
+                                <div className="flex gap-1.5 sm:col-span-3">
+                                    <input
+                                        type="text"
+                                        value={taskRefUrl}
+                                        onChange={(e) =>
+                                            setTaskRefUrl(e.target.value)
+                                        }
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                addDraftReferenceLink();
+                                            }
+                                        }}
+                                        placeholder="Reference link (https://...)"
+                                        className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={addDraftReferenceLink}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 hover:text-black"
+                                    >
+                                        <Plus className="h-3.5 w-3.5" />
+                                        Add
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Required Proof / Deliverables (Super Admin & Team Leader) */}
+                        {canManageTasks ? (
+                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-3.5">
+                                <div>
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
+                                        <FileCheck2 className="h-3.5 w-3.5" />
+                                        Required Proof to Submit (Optional)
+                                    </span>
+                                    <p className="mt-0.5 text-[10px] text-zinc-500">
+                                        Choose what the member must provide when
+                                        clicking Submit for Checking (leave
+                                        unchecked for simple tasks).
+                                    </p>
+                                </div>
+
+                                <div className="flex flex-wrap gap-2">
+                                    {DELIVERABLE_OPTIONS.map((opt) => {
+                                        const active =
+                                            taskRequiredDeliverables.includes(
+                                                opt.id,
+                                            );
+                                        return (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() =>
+                                                    toggleTaskRequiredDeliverable(
+                                                        opt.id,
+                                                    )
+                                                }
+                                                title={opt.hint}
+                                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                                    active
+                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/15 text-[#FBBF24]'
+                                                        : 'border-white/10 bg-black/25 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                                                }`}
+                                            >
+                                                {active ? (
+                                                    <CheckSquare className="h-3.5 w-3.5" />
+                                                ) : (
+                                                    <Square className="h-3.5 w-3.5" />
+                                                )}
+                                                {opt.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <input
+                                    type="text"
+                                    value={taskDeliverableHint}
+                                    onChange={(e) =>
+                                        setTaskDeliverableHint(e.target.value)
+                                    }
+                                    placeholder="Optional deliverable hint (e.g. Figma link, staging URL, poster file, or event sheet)"
+                                    className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
+                                />
+                            </div>
+                        ) : null}
+
                         <div
                             className={`grid gap-3 ${canManageTasks ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
                         >
@@ -1409,6 +1800,29 @@ export default function WorkspaceBoard({
                                     const active = taskLabels.some(
                                         (l) => l.name === preset.name,
                                     );
+                                    const hasSubmissionOutput =
+                                        (card.submission_links ?? []).length >
+                                            0 ||
+                                        (card.submission_attachments ?? [])
+                                            .length > 0 ||
+                                        Boolean(
+                                            (
+                                                card.submission_notes || ''
+                                            ).trim(),
+                                        );
+                                    const canReturnToTask =
+                                        isMember &&
+                                        listStage === 'in_progress' &&
+                                        assignedToMe &&
+                                        doneChecks === 0 &&
+                                        !hasSubmissionOutput;
+                                    const refCount =
+                                        (card.reference_links ?? []).length +
+                                        (card.reference_attachments ?? [])
+                                            .length;
+                                    const requiredDeliverables =
+                                        card.required_deliverables ?? [];
+
                                     return (
                                         <button
                                             key={preset.name}
@@ -1453,7 +1867,30 @@ export default function WorkspaceBoard({
                                             taskAssigneeIds.includes(
                                                 m.admin_user_id,
                                             );
-                                        return (
+                                        const hasSubmissionOutput =
+                                        (card.submission_links ?? []).length >
+                                            0 ||
+                                        (card.submission_attachments ?? [])
+                                            .length > 0 ||
+                                        Boolean(
+                                            (
+                                                card.submission_notes || ''
+                                            ).trim(),
+                                        );
+                                    const canReturnToTask =
+                                        isMember &&
+                                        listStage === 'in_progress' &&
+                                        assignedToMe &&
+                                        doneChecks === 0 &&
+                                        !hasSubmissionOutput;
+                                    const refCount =
+                                        (card.reference_links ?? []).length +
+                                        (card.reference_attachments ?? [])
+                                            .length;
+                                    const requiredDeliverables =
+                                        card.required_deliverables ?? [];
+
+                                    return (
                                             <button
                                                 key={m.admin_user_id}
                                                 type="button"
@@ -1517,6 +1954,18 @@ export default function WorkspaceBoard({
                 onCardUpdated={handleCardUpdated}
                 onCardMoved={upsertCardIntoLists}
                 onCardDeleted={handleCardDeleted}
+                onOpenSubmitModal={(cardToSubmit) =>
+                    setSubmitModalCard(cardToSubmit)
+                }
+            />
+
+            {/* Submit for Checking Proof Modal */}
+            <SubmitTaskModal
+                isOpen={Boolean(submitModalCard)}
+                card={submitModalCard}
+                apiBase={apiBase}
+                onClose={() => setSubmitModalCard(null)}
+                onSubmitted={(updatedCard) => upsertCardIntoLists(updatedCard)}
             />
 
             {/* Project Members Modal */}
