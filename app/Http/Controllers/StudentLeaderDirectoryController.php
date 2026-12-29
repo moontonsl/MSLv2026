@@ -69,7 +69,7 @@ class StudentLeaderDirectoryController extends Controller
                 'hasProofOfEnrollment' => filled($student->proofOfEnrollment),
                 'joinedAt' => $student->created_at?->format('M j, Y') ?? '—',
                 'emailVerifiedAt' => $student->email_verified_at?->format('M j, Y') ?? '—',
-                'avatar' => $student->ml_avatar,
+                'avatar' => $student->resolvedAvatarUrl(),
                 'role' => 'Student',
                 'status' => match ($student->status) {
                     'active' => 'Verified',
@@ -97,7 +97,7 @@ class StudentLeaderDirectoryController extends Controller
                 'campus' => $affiliations->map(fn (CampusAffiliation $affiliation) => $affiliation->campus?->name)
                     ->filter()->implode(', ') ?: '—',
                 'course' => $leader->course ?: '—',
-                'avatar' => $leader->ml_avatar ?: '/msl campus icon image.png',
+                'avatar' => $leader->resolvedAvatarUrl('/msl campus icon image.png'),
                 'cover' => $leader->profile_background ?: '/profile-background.jpg',
                 'verified' => $leader->email_verified_at !== null,
             ],

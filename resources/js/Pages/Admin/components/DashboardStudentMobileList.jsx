@@ -42,8 +42,13 @@ export default function DashboardStudentMobileList({
             {students.map((student) => {
                 const name = student.name || "Unnamed account";
                 const isSeniorHigh = student.division === "shs";
-                const avatarUrl = student.ml_avatar
-                    ? `https://api.dicebear.com/7.x/adventurer/svg?seed=avatar-${student.ml_avatar}`
+                const rawAvatar = String(student.ml_avatar || "").trim();
+                const avatarUrl = rawAvatar
+                    ? rawAvatar.startsWith("http://") ||
+                      rawAvatar.startsWith("https://") ||
+                      rawAvatar.startsWith("/")
+                        ? rawAvatar
+                        : `https://api.dicebear.com/7.x/adventurer/svg?seed=avatar-${encodeURIComponent(rawAvatar)}`
                     : `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(name)}`;
                 const avatarBorderClass = isSeniorHigh
                     ? "border-[#3b82f6]"

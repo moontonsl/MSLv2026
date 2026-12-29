@@ -131,8 +131,11 @@ class MLBBVerificationController extends Controller
 
             $rankName = $profile['rank'] ?? '';
             if (empty($rankName) && isset($profile['rank_level'])) {
-                $rankName = $this->resolveRankName($profile['rank_level']);
+                $rankName = $mlbbService->resolveRankName($profile['rank_level']);
             }
+
+            $rawAvatar = $mlbbService->extractAvatar(is_array($profile) ? $profile : null);
+            $cachedAvatar = $mlbbService->cacheAvatarLocally($rawAvatar, (string) $request->role_id) ?? '';
 
             // Save verified profile in session
             session([
@@ -140,7 +143,7 @@ class MLBBVerificationController extends Controller
                     'ml_id' => $request->role_id,
                     'ml_server' => $request->zone_id,
                     'ml_ign' => $profile['name'] ?? '',
-                    'ml_avatar' => $profile['avatar'] ?? '',
+                    'ml_avatar' => $cachedAvatar,
                     'ml_level' => $profile['level'] ?? '',
                     'ml_rank' => $rankName,
                     'ml_rank_level' => $profile['rank_level'] ?? '',
@@ -152,7 +155,7 @@ class MLBBVerificationController extends Controller
                 'message' => 'Verification successful.',
                 'profile' => [
                     'ign' => $profile['name'] ?? '',
-                    'avatar' => $profile['avatar'] ?? '',
+                    'avatar' => $cachedAvatar,
                     'level' => $profile['level'] ?? '',
                     'rank' => $rankName,
                     'rank_level' => $profile['rank_level'] ?? '',

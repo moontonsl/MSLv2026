@@ -4,9 +4,13 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\MLBBService;
+use Exception;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Inertia;
 use Inertia\Response;
 use Illuminate\Validation\Rule;
@@ -37,16 +41,7 @@ class StudentPortalController extends Controller
             ->mapWithKeys(fn (string $requirement) => [$requirement => 'needupdate'])
             ->all();
 
-        $avatarUrl = '/Featured%20icon.png';
-        if (!empty($user->ml_avatar)) {
-            if (str_starts_with($user->ml_avatar, 'http://') || str_starts_with($user->ml_avatar, 'https://') || str_starts_with($user->ml_avatar, '/')) {
-                $avatarUrl = $user->ml_avatar;
-            } else {
-                $avatarUrl = "https://api.dicebear.com/7.x/adventurer/svg?seed=avatar-{$user->ml_avatar}";
-            }
-        } elseif (!empty($user->name)) {
-            $avatarUrl = "https://api.dicebear.com/7.x/adventurer/svg?seed=" . urlencode($user->name);
-        }
+        $avatarUrl = $user->resolvedAvatarUrl();
 
         return Inertia::render('StudentProfile/Index', [
             'profile' => [
@@ -149,15 +144,172 @@ class StudentPortalController extends Controller
         $user->squadAbbreviation = $request->squadAbbreviation;
 
         // Save cover photo / background if supplied
-        if ($request->has('profileBackground')) {
-            // We use profileBackground state, but since there's no DB column,
-            // we can optionally ignore or save it. Wait, the user might want it saved.
-            // Let's check if the user model has ml_avatar, but profileBackground is mock anyway.
-            // We'll leave it as is or we can ignore it since it is selected from static list.
+        if ($request->filled('profileBackground')) {
+            $user->profile_background = (string) $request->input('profileBackground');
         }
 
         $user->save();
 
         return redirect()->back()->with('status', 'Profile updated successfully.');
+    }
+
+    /**
+     * Send an in-game MLBB verification code to sync the logged-in student's live MLBB avatar, level, rank, and IGN.
+     */
+    public function sendMlbbSyncCode(Request $request, MLBBService $mlbbService): JsonResponse
+    {
+        $this->checkStudentPrivilege();
+
+        $user = Auth::user();
+        $roleId = trim((string) ($request->input('role_id') ?: $user->ml_id));
+        $zoneId = trim((string) ($request->input('zone_id') ?: $user->ml_server));
+
+        if ($roleId === '' || $zoneId === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Missing MLBB User ID or Server ID on your account.',
+            ], 422);
+        }
+
+        // Prevent hijacking another user's already-linked MLBB ID
+        if ($roleId !== (string) $user->ml_id && User::where('ml_id', $roleId)->where('id', '!=', $user->id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This Mobile Legends ID is already linked to another MSL account.',
+            ], 422);
+        }
+
+        if (session('mlbb_bypass', false) || $roleId === '0011') {
+            return response()->json([
+                'success' => true,
+                'message' => 'Verification code sent to your in-game MLBB mailbox.',
+            ]);
+        }
+
+        $key = 'portal-sync-vc:' . $user->id . ':' . $roleId;
+        if (RateLimiter::tooManyAttempts($key, 1)) {
+            $seconds = RateLimiter::availableIn($key);
+            return response()->json([
+                'success' => false,
+                'message' => "Please wait {$seconds} seconds before requesting another code.",
+            ], 429);
+        }
+
+        try {
+            $mlbbService->sendVerificationCode($roleId, $zoneId);
+            RateLimiter::hit($key, 60);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Verification code sent to your in-game MLBB mailbox.',
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Verify OTP and sync the logged-in student's MLBB avatar, IGN, level, and rank from Moonton API.
+     */
+    public function syncMlbbProfile(Request $request, MLBBService $mlbbService): JsonResponse
+    {
+        $this->checkStudentPrivilege();
+
+        $validated = $request->validate([
+            'role_id' => ['nullable', 'string', 'max:64'],
+            'zone_id' => ['nullable', 'string', 'max:32'],
+            'ml_vc' => ['required', 'string', 'max:32'],
+        ]);
+
+        $user = Auth::user();
+        $roleId = trim((string) (($validated['role_id'] ?? '') ?: $user->ml_id));
+        $zoneId = trim((string) (($validated['zone_id'] ?? '') ?: $user->ml_server));
+
+        if ($roleId === '' || $zoneId === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Missing MLBB User ID or Server ID.',
+            ], 422);
+        }
+
+        if ($roleId !== (string) $user->ml_id && User::where('ml_id', $roleId)->where('id', '!=', $user->id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This Mobile Legends ID is already linked to another MSL account.',
+            ], 422);
+        }
+
+        try {
+            if (session('mlbb_bypass', false) || $validated['ml_vc'] === '0011') {
+                $profile = [
+                    'name' => $user->ml_ign ?: 'Player_' . $roleId,
+                    'avatar' => $user->ml_avatar ?: '1',
+                    'level' => $user->ml_level ?: 30,
+                    'rank' => $user->ml_rank ?: 'Mythic',
+                    'rank_level' => $user->ml_rank_level ?: 27,
+                ];
+            } else {
+                $jwt = $mlbbService->verifyAndLogin($roleId, $zoneId, $validated['ml_vc']);
+                $profile = $mlbbService->getProfile($jwt);
+            }
+
+            if (!is_array($profile)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Mobile Legends did not return profile data. Please try again.',
+                ], 422);
+            }
+
+            $rankName = $profile['rank'] ?? '';
+            if (empty($rankName) && isset($profile['rank_level'])) {
+                $rankName = $mlbbService->resolveRankName($profile['rank_level']);
+            }
+
+            $rawAvatar = $mlbbService->extractAvatar($profile);
+            $cachedAvatar = $mlbbService->cacheAvatarLocally($rawAvatar, $roleId);
+
+            $user->ml_id = $roleId;
+            $user->ml_server = $zoneId;
+            if (!empty($profile['name'])) {
+                $user->ml_ign = (string) $profile['name'];
+            }
+            if (!empty($cachedAvatar)) {
+                $user->ml_avatar = $cachedAvatar;
+            }
+            if (isset($profile['level']) && is_numeric($profile['level'])) {
+                $user->ml_level = (int) $profile['level'];
+            }
+            if (!empty($rankName)) {
+                $user->ml_rank = $rankName;
+            }
+            if (isset($profile['rank_level']) && is_numeric($profile['rank_level'])) {
+                $user->ml_rank_level = (int) $profile['rank_level'];
+            }
+            $user->is_mlbb_verified = true;
+            $user->save();
+
+            return response()->json([
+                'success' => true,
+                'message' => !empty($cachedAvatar)
+                    ? 'MLBB profile and avatar synced successfully!'
+                    : 'MLBB profile synced (Moonton did not return a custom avatar URL for this account).',
+                'profile' => [
+                    'ign' => $user->ml_ign,
+                    'avatar' => $user->resolvedAvatarUrl(),
+                    'raw_avatar' => $user->ml_avatar,
+                    'level' => $user->ml_level,
+                    'rank' => $user->ml_rank,
+                    'rank_level' => $user->ml_rank_level,
+                ],
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
     }
 }

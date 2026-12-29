@@ -207,6 +207,32 @@ class User extends Authenticatable
     }
 
     /**
+     * Resolve a display-safe avatar URL for this user.
+     */
+    public function resolvedAvatarUrl(?string $fallback = null): string
+    {
+        $raw = trim((string) ($this->ml_avatar ?? ''));
+
+        if ($raw !== '') {
+            if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://') || str_starts_with($raw, '/')) {
+                return $raw;
+            }
+
+            return 'https://api.dicebear.com/7.x/adventurer/svg?seed=avatar-' . rawurlencode($raw);
+        }
+
+        if ($fallback !== null) {
+            return $fallback;
+        }
+
+        if (!empty($this->name)) {
+            return 'https://api.dicebear.com/7.x/adventurer/svg?seed=' . urlencode($this->name);
+        }
+
+        return '/Featured%20icon.png';
+    }
+
+    /**
      * Check if the user has a specific permission slug.
      */
     public function hasPermission(string $slug): bool

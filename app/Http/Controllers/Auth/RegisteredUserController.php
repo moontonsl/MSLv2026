@@ -87,7 +87,7 @@ class RegisteredUserController extends Controller
             'inGameRole' => ['required', 'string', 'max:100'],
             'squadName' => ['nullable', 'string', 'max:255'],
             'squadAbbreviation' => ['nullable', 'string', 'max:50'],
-            'avatar' => ['nullable', 'string', 'max:255'],
+            'avatar' => ['nullable', 'string', 'max:2048'],
             'level' => ['nullable', 'integer'],
             'rankLevel' => ['nullable', 'integer'],
 
@@ -153,7 +153,8 @@ class RegisteredUserController extends Controller
                     $proofPath = '/uploads/proofs/' . $filename;
                 }
 
-                $avatar = $request->avatar ?: ($mlbbProfile['ml_avatar'] ?? null);
+                $rawAvatar = $request->avatar ?: ($mlbbProfile['ml_avatar'] ?? null);
+                $avatar = app(\App\Services\MLBBService::class)->cacheAvatarLocally($rawAvatar, (string) $request->userId);
                 $level = $request->level ?: ($mlbbProfile['ml_level'] ?? null);
                 $rankLevel = $request->rankLevel ?: ($mlbbProfile['ml_rank_level'] ?? null);
 

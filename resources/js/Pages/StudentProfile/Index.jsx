@@ -13,12 +13,14 @@ import {
     Mars,
     MoreHorizontal,
     PencilLine,
+    RefreshCw,
     Trophy,
     Venus,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { announcementData as announcements } from './announcementData';
 import EditProfileModal from './EditProfileModal';
+import SyncMlbbModal from './SyncMlbbModal';
 import { studentProfileData as data } from './studentProfileData';
 import AccountRenewalModal from '@/Pages/Login/components/AccountRenewalModal';
 import AccountRenewalReviewModal from '@/Pages/Login/components/AccountRenewalReviewModal';
@@ -258,6 +260,7 @@ export default function Index(props) {
     const [reactionBursts, setReactionBursts] = useState({});
     const [activeMobileTab, setActiveMobileTab] = useState('about');
     const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+    const [isSyncMlbbOpen, setIsSyncMlbbOpen] = useState(false);
     const [showRenewalThankYou, setShowRenewalThankYou] = useState(false);
     const [showRenewalApproved, setShowRenewalApproved] = useState(Boolean(props.renewalApprovalNotice));
     const renewalStatuses = props.accountRenewal ?? props.accountRenewalStatuses ?? props.auth?.user?.accountRenewal ?? profile.accountRenewal ?? {};
@@ -391,7 +394,7 @@ export default function Index(props) {
                                             <img
                                                 src={profile.featuredIcon}
                                                 alt=""
-                                                className="h-full w-full object-contain object-center"
+                                                className="h-full w-full object-cover object-center"
                                             />
                                         </div>
                                         <div className="absolute bottom-[-6px] right-[-10px] z-30 rounded border border-white/10 bg-[#111111] px-1.5 py-0.5 text-[7px] font-bold leading-3 text-brand-500 shadow-[0_0_10px_rgba(242,194,26,0.1)] lg:bottom-0 lg:rounded-lg lg:px-2.5 lg:py-1 lg:text-sm">
@@ -417,6 +420,14 @@ export default function Index(props) {
                                                 onClick={() => setIsEditProfileOpen(true)}
                                             >
                                                 <PencilLine className="h-4 w-4" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="inline-flex items-center justify-center rounded-md bg-emerald-500/15 p-1 text-emerald-400 transition hover:bg-emerald-500/25 lg:hidden"
+                                                aria-label="Sync MLBB avatar and profile"
+                                                onClick={() => setIsSyncMlbbOpen(true)}
+                                            >
+                                                <RefreshCw className="h-4 w-4" />
                                             </button>
                                         </div>
 
@@ -456,15 +467,26 @@ export default function Index(props) {
                                     </div>
                                 </div>
 
-                                <button
-                                    type="button"
-                                    className="hidden shrink-0 items-center justify-center gap-2 self-center rounded-xl border border-gray-500/50 bg-transparent px-4 py-2 text-sm font-bold text-white transition hover:bg-brand-500/30 lg:mr-2 lg:mt-4 lg:inline-flex lg:self-start"
-                                    aria-label="Edit player profile"
-                                    onClick={() => setIsEditProfileOpen(true)}
-                                >
-                                    <PencilLine className="h-5 w-5 text-yellow-400" />
-                                    {profile.profileEditLabel}
-                                </button>
+                                <div className="hidden shrink-0 items-center gap-2 self-center lg:mr-2 lg:mt-4 lg:inline-flex lg:self-start">
+                                    <button
+                                        type="button"
+                                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-brand-500/40 bg-brand-500/10 px-4 py-2 text-sm font-bold text-brand-400 transition hover:bg-brand-500/25"
+                                        aria-label="Sync MLBB avatar and profile"
+                                        onClick={() => setIsSyncMlbbOpen(true)}
+                                    >
+                                        <RefreshCw className="h-4 w-4" />
+                                        Sync MLBB
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-500/50 bg-transparent px-4 py-2 text-sm font-bold text-white transition hover:bg-brand-500/30"
+                                        aria-label="Edit player profile"
+                                        onClick={() => setIsEditProfileOpen(true)}
+                                    >
+                                        <PencilLine className="h-5 w-5 text-yellow-400" />
+                                        {profile.profileEditLabel}
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -938,6 +960,27 @@ export default function Index(props) {
                     }}
                 />
             ) : null}
+
+            <SyncMlbbModal
+                isOpen={isSyncMlbbOpen}
+                initialRoleId={profile.playerInformation?.uid}
+                initialZoneId={profile.playerInformation?.server}
+                onClose={() => setIsSyncMlbbOpen(false)}
+                onSynced={(synced) => {
+                    if (!synced) return;
+                    setProfile((prev) => ({
+                        ...prev,
+                        featuredIcon: synced.avatar || prev.featuredIcon,
+                        playerLevel: synced.level ? `LVL ${synced.level}` : prev.playerLevel,
+                        playerInformation: {
+                            ...prev.playerInformation,
+                            ign: synced.ign || prev.playerInformation.ign,
+                            rank: synced.rank || prev.playerInformation.rank,
+                            rankLevel: synced.rank_level ?? prev.playerInformation.rankLevel,
+                        },
+                    }));
+                }}
+            />
 
             {showRenewalApproved ? (
                 <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 py-6 backdrop-blur-sm">

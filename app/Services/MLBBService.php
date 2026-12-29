@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Http;
 use Exception;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class MLBBService
 {
@@ -91,7 +93,10 @@ class MLBBService
      */
     public function getProfile($jwt)
     {
-        $response = Http::withToken($jwt)->post("{$this->baseUrl}getBaseInfo");
+        $response = Http::withHeaders([
+            'Authorization' => 'Bearer ' . $jwt,
+            'Content-Type' => 'application/x-www-form-urlencoded;charset=UTF-8',
+        ])->post("{$this->baseUrl}getBaseInfo");
 
         if ($response->failed()) {
             throw new Exception('Failed to fetch player profile from Mobile Legends.');
@@ -103,6 +108,161 @@ class MLBBService
             throw new Exception(!empty($data['msg']) ? $data['msg'] : 'Error retrieving profile data.');
         }
 
-        return $data['data'] ?? null;
+        $profile = $data['data'] ?? null;
+
+        if (is_array($profile)) {
+            Log::info('MLBB getBaseInfo response keys', [
+                'keys' => array_keys($profile),
+                'avatar_candidates' => array_filter([
+                    'avatar' => $profile['avatar'] ?? null,
+                    'avatar_url' => $profile['avatar_url'] ?? null,
+                    'head_url' => $profile['head_url'] ?? null,
+                    'head' => $profile['head'] ?? null,
+                    'pic' => $profile['pic'] ?? null,
+                    'icon' => $profile['icon'] ?? null,
+                    'portrait' => $profile['portrait'] ?? null,
+                ], fn ($v) => $v !== null && $v !== ''),
+            ]);
+        }
+
+        return $profile;
+    }
+
+    /**
+     * Extract an avatar URL or identifier from a Moonton getBaseInfo payload.
+     */
+    public function extractAvatar(?array $profile): ?string
+    {
+        if (!is_array($profile)) {
+            return null;
+        }
+
+        $candidateKeys = ['avatar', 'avatar_url', 'head_url', 'head', 'pic', 'icon', 'portrait', 'photo'];
+
+        foreach ($candidateKeys as $key) {
+            $value = $profile[$key] ?? null;
+
+            if (is_array($value)) {
+                $value = $value['url'] ?? $value['src'] ?? $value['head_url'] ?? $value['avatar'] ?? null;
+            }
+
+            if (is_scalar($value)) {
+                $trimmed = trim((string) $value);
+                if ($trimmed !== '' && $trimmed !== '0') {
+                    return $trimmed;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Download and cache remote Moonton/CDN avatar images locally so signed URLs never expire or get hotlink-blocked.
+     * Falls back to returning the original value if download fails or if the avatar is an identifier rather than a URL.
+     */
+    public function cacheAvatarLocally(?string $rawAvatar, string $roleId): ?string
+    {
+        if ($rawAvatar === null) {
+            return null;
+        }
+
+        $trimmed = trim($rawAvatar);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        // Already a local storage path
+        if (str_starts_with($trimmed, '/storage/avatars/')) {
+            return $trimmed;
+        }
+
+        // Only attempt download for HTTP(S) URLs
+        if (!str_starts_with($trimmed, 'http://') && !str_starts_with($trimmed, 'https://')) {
+            return $trimmed;
+        }
+
+        try {
+            $response = Http::timeout(10)
+                ->withHeaders([
+                    'Referer' => 'https://m.mobilelegends.com/',
+                    'User-Agent' => 'Mozilla/5.0 (compatible; MSL-PH/2026)',
+                ])
+                ->get($trimmed);
+
+            if (!$response->successful()) {
+                return $trimmed;
+            }
+
+            $body = $response->body();
+            if ($body === '' || strlen($body) > 5 * 1024 * 1024) {
+                return $trimmed;
+            }
+
+            $contentType = strtolower((string) $response->header('Content-Type'));
+            $extension = match (true) {
+                str_contains($contentType, 'png') => 'png',
+                str_contains($contentType, 'webp') => 'webp',
+                str_contains($contentType, 'gif') => 'gif',
+                str_contains($contentType, 'jpeg'), str_contains($contentType, 'jpg') => 'jpg',
+                default => null,
+            };
+
+            if ($extension === null) {
+                $finfo = @getimagesizefromstring($body);
+                if ($finfo === false) {
+                    return $trimmed;
+                }
+                $extension = match ($finfo[2] ?? null) {
+                    IMAGETYPE_PNG => 'png',
+                    IMAGETYPE_WEBP => 'webp',
+                    IMAGETYPE_GIF => 'gif',
+                    default => 'jpg',
+                };
+            }
+
+            $safeId = preg_replace('/[^A-Za-z0-9_-]/', '', $roleId) ?: 'player';
+            $relativePath = "avatars/{$safeId}.{$extension}";
+
+            Storage::disk('public')->put($relativePath, $body);
+
+            return '/storage/' . $relativePath . '?v=' . time();
+        } catch (\Throwable $e) {
+            Log::warning('Failed to cache MLBB avatar locally', [
+                'role_id' => $roleId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return $trimmed;
+        }
+    }
+
+    /**
+     * Resolve human-readable rank name from Moonton rank_level.
+     */
+    public function resolveRankName($rankLevel): string
+    {
+        $rankLevel = (int) $rankLevel;
+
+        if ($rankLevel >= 100) {
+            if ($rankLevel >= 200) {
+                return 'Mythical Immortal';
+            }
+            if ($rankLevel >= 150) {
+                return 'Mythical Glory';
+            }
+            if ($rankLevel >= 125) {
+                return 'Mythical Honor';
+            }
+            return 'Mythic';
+        }
+
+        if ($rankLevel >= 27) return 'Mythic';
+        if ($rankLevel >= 22) return 'Legend';
+        if ($rankLevel >= 17) return 'Epic';
+        if ($rankLevel >= 12) return 'Grandmaster';
+        if ($rankLevel >= 8) return 'Master';
+        if ($rankLevel >= 4) return 'Elite';
+        return 'Warrior';
     }
 }

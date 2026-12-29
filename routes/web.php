@@ -40,6 +40,7 @@ use App\Http\Controllers\CampusTournamentReportController;
 use App\Http\Controllers\TournamentRegistrationController;
 use App\Http\Controllers\NetworkAwardsController;
 use App\Http\Controllers\NewsController;
+use App\Http\Controllers\PortalWorkspaceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ShortLinkController;
 use App\Http\Controllers\ComingSoonController;
@@ -711,6 +712,30 @@ Route::middleware('auth')->group(function () {
     Route::post('/Verification/{user}/promote', [StudentVerificationController::class, 'promote'])->name('verification.promote');
     Route::post('/Verification/{user}/demote', [StudentVerificationController::class, 'demote'])->name('verification.demote');
 
+    // Portal Team Workspace (for assigned Team Leaders & Department Members)
+    Route::get('/team-workspace', [PortalWorkspaceController::class, 'index'])->name('portal.workspaces.index');
+    Route::get('/team-workspace/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'show'])->name('portal.workspaces.boards.show');
+    Route::put('/team-workspace/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'update'])->name('portal.workspaces.boards.update');
+    Route::patch('/team-workspace/{workspace}/boards/{board}/star', [WorkspaceBoardController::class, 'toggleStar'])->name('portal.workspaces.boards.star');
+    Route::delete('/team-workspace/{workspace}/boards/{board}', [WorkspaceBoardController::class, 'destroy'])->name('portal.workspaces.boards.destroy');
+
+    Route::post('/team-workspace/{workspace}/boards/{board}/lists', [WorkspaceKanbanController::class, 'storeList'])->name('portal.workspaces.lists.store');
+    Route::patch('/team-workspace/{workspace}/boards/{board}/lists/{list}', [WorkspaceKanbanController::class, 'updateList'])->name('portal.workspaces.lists.update');
+    Route::post('/team-workspace/{workspace}/boards/{board}/lists/reorder', [WorkspaceKanbanController::class, 'reorderLists'])->name('portal.workspaces.lists.reorder');
+    Route::delete('/team-workspace/{workspace}/boards/{board}/lists/{list}', [WorkspaceKanbanController::class, 'destroyList'])->name('portal.workspaces.lists.destroy');
+
+    Route::post('/team-workspace/{workspace}/boards/{board}/lists/{list}/cards', [WorkspaceKanbanController::class, 'storeCard'])->name('portal.workspaces.cards.store');
+    Route::patch('/team-workspace/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'updateCard'])->name('portal.workspaces.cards.update');
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/move', [WorkspaceKanbanController::class, 'moveCard'])->name('portal.workspaces.cards.move');
+    Route::delete('/team-workspace/{workspace}/boards/{board}/cards/{card}', [WorkspaceKanbanController::class, 'destroyCard'])->name('portal.workspaces.cards.destroy');
+
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/checklists', [WorkspaceKanbanController::class, 'storeChecklistItem'])->name('portal.workspaces.checklists.store');
+    Route::patch('/team-workspace/{workspace}/boards/{board}/cards/{card}/checklists/{checklist}', [WorkspaceKanbanController::class, 'toggleChecklistItem'])->name('portal.workspaces.checklists.toggle');
+    Route::delete('/team-workspace/{workspace}/boards/{board}/cards/{card}/checklists/{checklist}', [WorkspaceKanbanController::class, 'destroyChecklistItem'])->name('portal.workspaces.checklists.destroy');
+
+    Route::post('/team-workspace/{workspace}/boards/{board}/cards/{card}/comments', [WorkspaceKanbanController::class, 'storeComment'])->name('portal.workspaces.comments.store');
+    Route::delete('/team-workspace/{workspace}/boards/{board}/cards/{card}/comments/{comment}', [WorkspaceKanbanController::class, 'destroyComment'])->name('portal.workspaces.comments.destroy');
+
     Route::post('/campus-tournaments', [CampusTournamentController::class, 'store'])
         ->name('campus-tournaments.store');
     Route::put('/campus-tournaments/{tournament}/resubmit', [CampusTournamentController::class, 'resubmit'])
@@ -745,6 +770,8 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'active.student'])->group(function () {
     Route::get('/StudentPortal', [StudentPortalController::class, 'index'])->name('student.portal');
     Route::post('/studentportal/profile', [StudentPortalController::class, 'updateProfile'])->name('student.profile.update');
+    Route::post('/studentportal/mlbb/send-vc', [StudentPortalController::class, 'sendMlbbSyncCode'])->name('student.mlbb.send-vc');
+    Route::post('/studentportal/mlbb/sync', [StudentPortalController::class, 'syncMlbbProfile'])->name('student.mlbb.sync');
     Route::post('/studentportal/renewal-approval/acknowledge', [StudentPortalController::class, 'acknowledgeRenewalApproval'])->name('student.renewal.approval.acknowledge');
 
     Route::post('/studentportal/renew', function (Request $request) {
