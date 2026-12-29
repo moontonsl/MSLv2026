@@ -557,20 +557,51 @@ class WorkspaceTest extends TestCase
         $backlog = $lists[0];
         $inProgress = $lists[2];
 
-        // 2. Super Admin CAN create a task, and any Super Admin ID in assignee_ids is stripped out
+        // 2. Super Admin CAN create a task WITH initial checklists, and any Super Admin ID in assignee_ids is stripped out
         $createRes = $this->actingAs($superAdmin, 'admin')
             ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$backlog->id}/cards", [
                 'title' => 'Launch MSL 2026 Homepage',
                 'description' => 'Prepare launch assets and deploy.',
                 'priority' => 'high',
                 'assignee_ids' => [$superAdmin->id, $developer->id],
+                'checklists' => ['user info', 'mlbb account'],
             ])
             ->assertStatus(201);
 
         $cardId = $createRes->json('card.id');
         $this->assertSame([$developer->id], $createRes->json('card.assignee_ids'));
+        $this->assertCount(2, $createRes->json('card.checklists'));
+        $firstChecklistId = $createRes->json('card.checklists.0.id');
 
-        // 3. Super Admin CANNOT grab/move/edit/delete tasks, manage lists, toggle checklists, or comment (view-only)
+        // 3. Super Admin CAN edit task details, add/delete checklist items, comment, and delete tasks
+        $this->actingAs($superAdmin, 'admin')
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}", [
+                'title' => 'Launch MSL 2026 Homepage (Updated)',
+                'assignee_ids' => [$superAdmin->id, $developer->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('card.title', 'Launch MSL 2026 Homepage (Updated)')
+            ->assertJsonPath('card.assignee_ids', [$developer->id]);
+
+        $extraCheckRes = $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists", [
+                'title' => 'send verification via email',
+            ])
+            ->assertStatus(201);
+
+        $extraCheckId = $extraCheckRes->json('item.id');
+
+        $this->actingAs($superAdmin, 'admin')
+            ->deleteJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists/{$extraCheckId}")
+            ->assertOk();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/comments", [
+                'body' => 'Please prioritize this before Friday.',
+            ])
+            ->assertStatus(201);
+
+        // 4. Super Admin CANNOT grab/move tasks across lists, check off checklists as completed, or manage lists
         $this->actingAs($superAdmin, 'admin')
             ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
                 'target_list_id' => $inProgress->id,
@@ -579,13 +610,7 @@ class WorkspaceTest extends TestCase
             ->assertForbidden();
 
         $this->actingAs($superAdmin, 'admin')
-            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}", [
-                'title' => 'Super Admin Editing Task',
-            ])
-            ->assertForbidden();
-
-        $this->actingAs($superAdmin, 'admin')
-            ->deleteJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}")
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists/{$firstChecklistId}")
             ->assertForbidden();
 
         $this->actingAs($superAdmin, 'admin')
@@ -594,19 +619,7 @@ class WorkspaceTest extends TestCase
             ])
             ->assertForbidden();
 
-        $this->actingAs($superAdmin, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists", [
-                'title' => 'Subtask',
-            ])
-            ->assertForbidden();
-
-        $this->actingAs($superAdmin, 'admin')
-            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/comments", [
-                'body' => 'Commenting',
-            ])
-            ->assertForbidden();
-
-        // 4. Assigned Developer / Team Leader CAN grab & execute the task created by Super Admin
+        // 5. Assigned Developer / Team Leader CAN grab, move & check off tasks created by Super Admin
         $this->actingAs($developer, 'admin')
             ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/move", [
                 'target_list_id' => $inProgress->id,
@@ -614,6 +627,18 @@ class WorkspaceTest extends TestCase
             ])
             ->assertOk();
 
+        $this->actingAs($developer, 'admin')
+            ->patchJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}/checklists/{$firstChecklistId}")
+            ->assertOk()
+            ->assertJsonPath('item.is_completed', true);
+
         $this->assertSame($inProgress->id, WorkspaceCard::find($cardId)->list_id);
+
+        // 6. Super Admin CAN delete a task (e.g. if created by mistake)
+        $this->actingAs($superAdmin, 'admin')
+            ->deleteJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$cardId}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('workspace_cards', ['id' => $cardId]);
     }
 }

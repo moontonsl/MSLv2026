@@ -27,12 +27,12 @@ class WorkspaceKanbanController extends Controller
         return $admin;
     }
 
-    private function authorizeTaskCreate(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
+    private function authorizeTaskManage(Request $request, Workspace $workspace, WorkspaceBoard $board): AdminUser
     {
         abort_unless($board->workspace_id === $workspace->id, 404);
         /** @var AdminUser $admin */
         $admin = $request->user('admin');
-        abort_unless($board->canCreateTask($admin), 403, 'You do not have permission to create tasks on this project.');
+        abort_unless($board->canManageTasks($admin), 403, 'You do not have permission to manage tasks on this project.');
 
         return $admin;
     }
@@ -155,7 +155,7 @@ class WorkspaceKanbanController extends Controller
 
     public function storeCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceList $list): JsonResponse
     {
-        $admin = $this->authorizeTaskCreate($request, $workspace, $board);
+        $admin = $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($list->board_id === $board->id, 404);
 
         $validated = $request->validate([
@@ -168,23 +168,42 @@ class WorkspaceKanbanController extends Controller
             'due_date' => ['nullable', 'date'],
             'assignee_ids' => ['nullable', 'array'],
             'assignee_ids.*' => ['integer'],
+            'checklists' => ['nullable', 'array', 'max:50'],
+            'checklists.*' => ['nullable', 'string', 'max:255'],
         ]);
 
         $nextPos = ((int) $list->cards()->max('position')) + 1;
         $assigneeIds = $this->sanitizeAssigneeIds($validated['assignee_ids'] ?? []);
+        $checklistTitles = collect($validated['checklists'] ?? [])
+            ->map(fn ($item) => trim((string) $item))
+            ->filter(fn (string $item) => $item !== '')
+            ->values();
 
-        $card = WorkspaceCard::create([
-            'list_id' => $list->id,
-            'board_id' => $board->id,
-            'title' => trim($validated['title']),
-            'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
-            'position' => $nextPos,
-            'priority' => $validated['priority'] ?? 'medium',
-            'labels' => $validated['labels'] ?? [],
-            'due_date' => $validated['due_date'] ?? null,
-            'assignee_ids' => $assigneeIds,
-            'created_by' => $admin->id,
-        ]);
+        $card = DB::transaction(function () use ($list, $board, $validated, $nextPos, $assigneeIds, $checklistTitles, $admin) {
+            $card = WorkspaceCard::create([
+                'list_id' => $list->id,
+                'board_id' => $board->id,
+                'title' => trim($validated['title']),
+                'description' => isset($validated['description']) ? trim((string) $validated['description']) : null,
+                'position' => $nextPos,
+                'priority' => $validated['priority'] ?? 'medium',
+                'labels' => $validated['labels'] ?? [],
+                'due_date' => $validated['due_date'] ?? null,
+                'assignee_ids' => $assigneeIds,
+                'created_by' => $admin->id,
+            ]);
+
+            foreach ($checklistTitles as $idx => $checkTitle) {
+                WorkspaceCardChecklist::create([
+                    'card_id' => $card->id,
+                    'title' => $checkTitle,
+                    'is_completed' => false,
+                    'position' => $idx,
+                ]);
+            }
+
+            return $card;
+        });
 
         WorkspaceActivity::create([
             'workspace_id' => $workspace->id,
@@ -202,7 +221,7 @@ class WorkspaceKanbanController extends Controller
 
     public function updateCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
 
         $validated = $request->validate([
@@ -314,7 +333,7 @@ class WorkspaceKanbanController extends Controller
 
     public function destroyCard(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
 
         $title = $card->title;
@@ -333,7 +352,7 @@ class WorkspaceKanbanController extends Controller
 
     public function storeChecklistItem(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
     {
-        $this->authorizeBoardEdit($request, $workspace, $board);
+        $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
 
         $validated = $request->validate([
@@ -376,7 +395,7 @@ class WorkspaceKanbanController extends Controller
 
     public function destroyChecklistItem(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card, WorkspaceCardChecklist $checklist): JsonResponse
     {
-        $this->authorizeBoardEdit($request, $workspace, $board);
+        $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($card->board_id === $board->id && $checklist->card_id === $card->id, 404);
 
         $checklist->delete();
@@ -386,7 +405,7 @@ class WorkspaceKanbanController extends Controller
 
     public function storeComment(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
 
         $validated = $request->validate([
@@ -421,7 +440,7 @@ class WorkspaceKanbanController extends Controller
 
     public function destroyComment(Request $request, Workspace $workspace, WorkspaceBoard $board, WorkspaceCard $card, WorkspaceCardComment $comment): JsonResponse
     {
-        $admin = $this->authorizeBoardEdit($request, $workspace, $board);
+        $admin = $this->authorizeTaskManage($request, $workspace, $board);
         abort_unless($card->board_id === $board->id && $comment->card_id === $card->id, 404);
         abort_unless($comment->admin_user_id === $admin->id || $board->canManage($admin), 403);
 

@@ -29,11 +29,15 @@ export default function CardDetailModal({
     members = [],
     workspaceTitles = [],
     canEdit = false,
+    canManageTasks = null,
     currentAdminId = null,
     onClose,
     onCardUpdated,
     onCardDeleted,
 }) {
+    const canModifyTask =
+        canManageTasks !== null ? Boolean(canManageTasks) : Boolean(canEdit);
+    const canToggleCheck = Boolean(canEdit);
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [priority, setPriority] = useState('medium');
@@ -68,7 +72,7 @@ export default function CardDetailModal({
     const baseUrl = `/admin/workspaces/${workspaceId}/boards/${boardId}/cards/${card.id}`;
 
     const handleSave = async () => {
-        if (!canEdit || !title.trim()) return;
+        if (!canModifyTask || !title.trim()) return;
         setSaving(true);
         try {
             const { data } = await axios.patch(baseUrl, {
@@ -86,7 +90,7 @@ export default function CardDetailModal({
     };
 
     const toggleLabel = (preset) => {
-        if (!canEdit) return;
+        if (!canModifyTask) return;
         const exists = labels.some((l) => l.name === preset.name);
         setLabels(
             exists
@@ -96,7 +100,7 @@ export default function CardDetailModal({
     };
 
     const toggleAssignee = (adminUserId) => {
-        if (!canEdit) return;
+        if (!canModifyTask) return;
         const exists = assigneeIds.includes(adminUserId);
         setAssigneeIds(
             exists
@@ -107,7 +111,7 @@ export default function CardDetailModal({
 
     const handleAddChecklist = async (e) => {
         e.preventDefault();
-        if (!canEdit || !newCheckTitle.trim()) return;
+        if (!canModifyTask || !newCheckTitle.trim()) return;
         const { data } = await axios.post(`${baseUrl}/checklists`, {
             title: newCheckTitle.trim(),
         });
@@ -118,7 +122,7 @@ export default function CardDetailModal({
     };
 
     const handleToggleChecklist = async (item) => {
-        if (!canEdit) return;
+        if (!canToggleCheck) return;
         const { data } = await axios.patch(`${baseUrl}/checklists/${item.id}`);
         const next = checklists.map((c) => (c.id === item.id ? data.item : c));
         setChecklists(next);
@@ -126,7 +130,7 @@ export default function CardDetailModal({
     };
 
     const handleDeleteChecklist = async (itemId) => {
-        if (!canEdit) return;
+        if (!canModifyTask) return;
         await axios.delete(`${baseUrl}/checklists/${itemId}`);
         const next = checklists.filter((c) => c.id !== itemId);
         setChecklists(next);
@@ -135,7 +139,7 @@ export default function CardDetailModal({
 
     const handleAddComment = async (e) => {
         e.preventDefault();
-        if (!canEdit || !newComment.trim()) return;
+        if (!canModifyTask || !newComment.trim()) return;
         const { data } = await axios.post(`${baseUrl}/comments`, {
             body: newComment.trim(),
         });
@@ -146,7 +150,7 @@ export default function CardDetailModal({
     };
 
     const handleDeleteComment = async (commentId) => {
-        if (!canEdit) return;
+        if (!canModifyTask) return;
         await axios.delete(`${baseUrl}/comments/${commentId}`);
         const next = comments.filter((c) => c.id !== commentId);
         setComments(next);
@@ -154,7 +158,7 @@ export default function CardDetailModal({
     };
 
     const handleDeleteCard = async () => {
-        if (!canEdit) return;
+        if (!canModifyTask) return;
         await axios.delete(baseUrl);
         onCardDeleted?.(card.id);
         onClose();
@@ -178,18 +182,22 @@ export default function CardDetailModal({
         <BaseModal
             isOpen={isOpen}
             onClose={onClose}
-            title={canEdit ? 'Edit Task Card' : 'Task Card Details (View Only)'}
+            title={
+                canModifyTask
+                    ? 'Edit Task Card'
+                    : 'Task Card Details (View Only)'
+            }
             maxWidth="max-w-3xl"
             footer={
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    {canEdit ? (
+                    {canModifyTask ? (
                         <button
                             type="button"
                             onClick={handleDeleteCard}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
                         >
                             <Trash2 className="h-3.5 w-3.5" />
-                            Delete Card
+                            Delete Task
                         </button>
                     ) : (
                         <span />
@@ -203,7 +211,7 @@ export default function CardDetailModal({
                         >
                             Close
                         </button>
-                        {canEdit ? (
+                        {canModifyTask ? (
                             <button
                                 type="button"
                                 onClick={handleSave}
@@ -223,11 +231,11 @@ export default function CardDetailModal({
                 <div className="space-y-5 lg:col-span-2">
                     <div>
                         <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                            Card Title
+                            Task Title
                         </label>
                         <input
                             type="text"
-                            disabled={!canEdit}
+                            disabled={!canModifyTask}
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
                             className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-[#FBBF24] disabled:opacity-75"
@@ -240,7 +248,7 @@ export default function CardDetailModal({
                         </label>
                         <textarea
                             rows={4}
-                            disabled={!canEdit}
+                            disabled={!canModifyTask}
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             placeholder="Add details, acceptance criteria, reference links, or notes..."
@@ -280,7 +288,12 @@ export default function CardDetailModal({
                                 >
                                     <button
                                         type="button"
-                                        disabled={!canEdit}
+                                        disabled={!canToggleCheck}
+                                        title={
+                                            !canToggleCheck && canModifyTask
+                                                ? 'Only team members can check off completed subtasks'
+                                                : undefined
+                                        }
                                         onClick={() =>
                                             handleToggleChecklist(item)
                                         }
@@ -301,7 +314,7 @@ export default function CardDetailModal({
                                             {item.title}
                                         </span>
                                     </button>
-                                    {canEdit ? (
+                                    {canModifyTask ? (
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -316,7 +329,7 @@ export default function CardDetailModal({
                             ))}
                         </div>
 
-                        {canEdit ? (
+                        {canModifyTask ? (
                             <form
                                 onSubmit={handleAddChecklist}
                                 className="flex gap-2"
@@ -348,7 +361,7 @@ export default function CardDetailModal({
                             Comments ({comments.length})
                         </div>
 
-                        {canEdit ? (
+                        {canModifyTask ? (
                             <form
                                 onSubmit={handleAddComment}
                                 className="flex gap-2"
@@ -390,7 +403,7 @@ export default function CardDetailModal({
                                                 <span className="text-[10px] text-zinc-500">
                                                     {c.created_at}
                                                 </span>
-                                                {canEdit &&
+                                                {canModifyTask &&
                                                 c.admin_user_id ===
                                                     currentAdminId ? (
                                                     <button
@@ -425,7 +438,7 @@ export default function CardDetailModal({
                             Priority
                         </label>
                         <select
-                            disabled={!canEdit}
+                            disabled={!canModifyTask}
                             value={priority}
                             onChange={(e) => setPriority(e.target.value)}
                             className="w-full rounded-lg border border-white/10 bg-[#121216] px-3 py-2 text-xs font-semibold text-white outline-none focus:border-[#FBBF24] disabled:opacity-70"
@@ -448,7 +461,7 @@ export default function CardDetailModal({
                         </label>
                         <input
                             type="date"
-                            disabled={!canEdit}
+                            disabled={!canModifyTask}
                             value={dueDate}
                             onChange={(e) => setDueDate(e.target.value)}
                             className="w-full rounded-lg border border-white/10 bg-[#121216] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24] disabled:opacity-70"
@@ -470,7 +483,7 @@ export default function CardDetailModal({
                                     <button
                                         key={preset.name}
                                         type="button"
-                                        disabled={!canEdit}
+                                        disabled={!canModifyTask}
                                         onClick={() => toggleLabel(preset)}
                                         className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition disabled:cursor-default ${
                                             active
@@ -507,7 +520,7 @@ export default function CardDetailModal({
                                         <button
                                             key={m.admin_user_id}
                                             type="button"
-                                            disabled={!canEdit}
+                                            disabled={!canModifyTask}
                                             onClick={() =>
                                                 toggleAssignee(m.admin_user_id)
                                             }

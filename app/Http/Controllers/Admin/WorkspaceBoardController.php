@@ -160,6 +160,7 @@ class WorkspaceBoardController extends Controller
                 'access_role' => $board->effectiveAccessRole($admin),
                 'can_edit' => $board->canEdit($admin),
                 'can_create_task' => $board->canCreateTask($admin),
+                'can_manage_tasks' => $board->canManageTasks($admin),
                 'can_manage' => $board->canManage($admin),
                 'can_manage_members' => $admin->isSuperAdmin(),
                 'is_super_admin' => $admin->isSuperAdmin(),

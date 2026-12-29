@@ -24,6 +24,7 @@ import {
     Plus,
     Search,
     Settings,
+    Square,
     Star,
     Trash2,
     UserPlus,
@@ -63,6 +64,8 @@ export default function WorkspaceBoard({
     const [taskDueDate, setTaskDueDate] = useState('');
     const [taskLabels, setTaskLabels] = useState([]);
     const [taskAssigneeIds, setTaskAssigneeIds] = useState([]);
+    const [taskChecklists, setTaskChecklists] = useState([]);
+    const [taskChecklistInput, setTaskChecklistInput] = useState('');
     const [taskSubmitting, setTaskSubmitting] = useState(false);
     const [taskError, setTaskError] = useState('');
 
@@ -83,6 +86,9 @@ export default function WorkspaceBoard({
     const canCreateTask = isSuperAdmin
         ? true
         : Boolean(board.can_create_task ?? board.can_edit);
+    const canManageTasks = isSuperAdmin
+        ? true
+        : Boolean(board.can_manage_tasks ?? canCreateTask);
     const canManage = Boolean(board.can_manage);
     const canManageMembers = Boolean(board.can_manage_members);
     const theme =
@@ -198,8 +204,23 @@ export default function WorkspaceBoard({
         setTaskDueDate('');
         setTaskLabels([]);
         setTaskAssigneeIds([]);
+        setTaskChecklists([]);
+        setTaskChecklistInput('');
         setTaskError('');
         setCreateTaskOpen(true);
+    };
+
+    const addDraftChecklistItem = () => {
+        const cleaned = taskChecklistInput.trim();
+        if (!cleaned) return;
+        setTaskChecklists((prev) => [...prev, cleaned]);
+        setTaskChecklistInput('');
+    };
+
+    const removeDraftChecklistItem = (indexToRemove) => {
+        setTaskChecklists((prev) =>
+            prev.filter((_, idx) => idx !== indexToRemove),
+        );
     };
 
     const toggleTaskLabel = (preset) => {
@@ -227,6 +248,10 @@ export default function WorkspaceBoard({
         }
         setTaskSubmitting(true);
         setTaskError('');
+        const pendingChecklist = taskChecklistInput.trim();
+        const finalChecklists = pendingChecklist
+            ? [...taskChecklists, pendingChecklist]
+            : taskChecklists;
         try {
             const { data } = await axios.post(
                 `${apiBase}/lists/${taskListId}/cards`,
@@ -237,6 +262,7 @@ export default function WorkspaceBoard({
                     due_date: taskDueDate || null,
                     labels: taskLabels,
                     assignee_ids: taskAssigneeIds,
+                    checklists: finalChecklists,
                 },
             );
             const numericListId = Number(taskListId);
@@ -451,7 +477,7 @@ export default function WorkspaceBoard({
                                 >
                                     <Eye className="h-3 w-3" />
                                     {isSuperAdmin
-                                        ? 'Super Admin · Create Tasks & View Only'
+                                        ? 'Super Admin · Manage Tasks & Monitor'
                                         : board.is_monitoring_only
                                           ? 'Admin Monitor (Read-Only)'
                                           : 'Viewer (Read-Only)'}
@@ -967,7 +993,7 @@ export default function WorkspaceBoard({
                                 Description (Optional)
                             </label>
                             <textarea
-                                rows={4}
+                                rows={3}
                                 value={taskDescription}
                                 onChange={(e) =>
                                     setTaskDescription(e.target.value)
@@ -975,6 +1001,71 @@ export default function WorkspaceBoard({
                                 placeholder="Add details, requirements, reference links, or notes..."
                                 className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
                             />
+                        </div>
+
+                        {/* Checklist Builder */}
+                        <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-3.5">
+                            <div className="flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                                    <CheckSquare className="h-4 w-4" />
+                                    Checklist ({taskChecklists.length})
+                                </span>
+                            </div>
+
+                            {taskChecklists.length > 0 ? (
+                                <div className="space-y-1.5">
+                                    {taskChecklists.map((item, idx) => (
+                                        <div
+                                            key={`${item}-${idx}`}
+                                            className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 text-xs text-zinc-200"
+                                        >
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                <Square className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                                <span className="truncate">
+                                                    {item}
+                                                </span>
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    removeDraftChecklistItem(
+                                                        idx,
+                                                    )
+                                                }
+                                                className="shrink-0 text-zinc-500 hover:text-rose-400"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
+
+                            <div className="flex gap-2">
+                                <input
+                                    type="text"
+                                    value={taskChecklistInput}
+                                    onChange={(e) =>
+                                        setTaskChecklistInput(e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            addDraftChecklistItem();
+                                        }
+                                    }}
+                                    placeholder="Add a subtask..."
+                                    className="flex-1 rounded-lg border border-white/10 bg-[#121216] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={addDraftChecklistItem}
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FBBF24] hover:text-black"
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Add
+                                </button>
+                            </div>
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-3">
@@ -1135,6 +1226,7 @@ export default function WorkspaceBoard({
                 members={assignableMembers}
                 workspaceTitles={workspace?.titles || []}
                 canEdit={canEdit}
+                canManageTasks={canManageTasks}
                 currentAdminId={currentAdminId}
                 onClose={() => setActiveCard(null)}
                 onCardUpdated={handleCardUpdated}

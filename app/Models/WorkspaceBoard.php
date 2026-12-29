@@ -124,11 +124,18 @@ class WorkspaceBoard extends Model
     }
 
     /**
-     * Creating new task cards inside a project: Super Admin + Team Leader + Department Members.
+     * Creating, editing, commenting on, and deleting task cards (plus adding/removing checklist items):
+     * Super Admin + Team Leader + Department Members.
+     * Note: Moving/grabbing cards across columns and marking checklist items complete remain team-only (canEdit).
      */
-    public function canCreateTask(AdminUser $user): bool
+    public function canManageTasks(AdminUser $user): bool
     {
         return $user->isSuperAdmin() || $this->canEdit($user);
+    }
+
+    public function canCreateTask(AdminUser $user): bool
+    {
+        return $this->canManageTasks($user);
     }
 
     public function canManage(AdminUser $user): bool
