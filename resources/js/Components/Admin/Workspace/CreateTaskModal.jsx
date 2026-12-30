@@ -58,6 +58,23 @@ function formatFileSize(bytes = 0) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function isCreatableColumn(title = '') {
+    const t = String(title).toLowerCase();
+    if (
+        t.includes('done') ||
+        t.includes('complete') ||
+        t.includes('finish') ||
+        t.includes('review') ||
+        t.includes('checking') ||
+        t.includes('progress') ||
+        t.includes('ongoing') ||
+        t.includes('doing')
+    ) {
+        return false;
+    }
+    return true;
+}
+
 export default function CreateTaskModal({
     isOpen,
     onClose,
@@ -131,13 +148,30 @@ export default function CreateTaskModal({
         );
     }, [assignableMembers, memberSearch]);
 
+    const creatableLists = useMemo(() => {
+        const filtered = lists.filter((l) => isCreatableColumn(l.title));
+        return filtered.length > 0 ? filtered : lists;
+    }, [lists]);
+
+    useEffect(() => {
+        if (!isOpen || creatableLists.length === 0) return;
+        const valid = creatableLists.some(
+            (l) => String(l.id) === String(taskListId),
+        );
+        if (!valid) {
+            setTaskListId(creatableLists[0].id);
+        }
+    }, [isOpen, creatableLists, taskListId, setTaskListId]);
+
     const referencesCount =
         taskReferenceLinks.length + taskReferenceFiles.length;
 
     const selectedListTitle = useMemo(() => {
-        const found = lists.find((l) => String(l.id) === String(taskListId));
+        const found = creatableLists.find(
+            (l) => String(l.id) === String(taskListId),
+        );
         return found?.title || 'Task';
-    }, [lists, taskListId]);
+    }, [creatableLists, taskListId]);
 
     const summaryChips = useMemo(() => {
         const items = [];
@@ -823,7 +857,7 @@ export default function CreateTaskModal({
                                         }
                                         className="h-9 w-full rounded-lg border border-white/[0.12] bg-[#0D0D12] px-3 text-xs font-medium text-white [color-scheme:dark] transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
                                     >
-                                        {lists.map((l) => (
+                                        {creatableLists.map((l) => (
                                             <option key={l.id} value={l.id}>
                                                 {l.title}
                                             </option>
