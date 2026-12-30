@@ -1,11 +1,88 @@
 import ArticleCard from "@/Components/ArticleCard";
 import MainLayout from "@/Layouts/MainLayout";
 import { Head, Link } from "@inertiajs/react";
-import { newsArticles } from "@/data/newsData";
 import { Calendar, ChevronLeft, Clock, Share2, User } from "lucide-react";
+import { Fragment } from "react";
 
 const articleBodyTypography =
-    "[&_p]:mb-6 [&_p]:leading-relaxed [&_p]:text-gray-300 [&_ul]:mb-6 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:text-gray-300 [&_li]:mb-2 [&_strong]:font-bold [&_strong]:text-white";
+    "text-base leading-8 text-gray-300 sm:text-[17px] sm:leading-[1.85] " +
+    "[&_p]:mb-6 [&_p:last-child]:mb-0 [&_p]:leading-8 [&_p]:text-gray-300 " +
+    "[&_h2]:mb-4 [&_h2]:mt-10 [&_h2]:font-heading [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-white " +
+    "[&_h3]:mb-3 [&_h3]:mt-8 [&_h3]:font-heading [&_h3]:text-xl [&_h3]:font-bold [&_h3]:text-white " +
+    "[&_ul]:mb-6 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-6 [&_ul]:text-gray-300 " +
+    "[&_ol]:mb-6 [&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-6 [&_ol]:text-gray-300 " +
+    "[&_li]:leading-relaxed " +
+    "[&_blockquote]:my-6 [&_blockquote]:border-l-4 [&_blockquote]:border-[#FBBF24] [&_blockquote]:bg-white/[0.03] [&_blockquote]:px-5 [&_blockquote]:py-3 [&_blockquote]:italic [&_blockquote]:text-gray-200 " +
+    "[&_strong]:font-bold [&_strong]:text-white [&_b]:font-bold [&_b]:text-white " +
+    "[&_a]:font-semibold [&_a]:text-[#FBBF24] [&_a]:underline [&_a]:underline-offset-4 hover:[&_a]:text-[#FCD34D] " +
+    "[&_img]:my-6 [&_img]:rounded-xl";
+
+const BLOCK_HTML_PATTERN =
+    /<(p|div|ul|ol|li|h[1-6]|blockquote|section|article|table|figure|hr)\b/i;
+
+function renderMultilineText(text) {
+    const lines = text.split("\n");
+    return lines.map((line, index) => (
+        <Fragment key={index}>
+            {line}
+            {index < lines.length - 1 ? <br /> : null}
+        </Fragment>
+    ));
+}
+
+function ArticleContent({ content }) {
+    const normalized = String(content ?? "")
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .trim();
+
+    if (!normalized) {
+        return null;
+    }
+
+    if (BLOCK_HTML_PATTERN.test(normalized)) {
+        return (
+            <div
+                className={articleBodyTypography}
+                dangerouslySetInnerHTML={{ __html: normalized }}
+            />
+        );
+    }
+
+    const blocks = normalized
+        .split(/\n{2,}/)
+        .map((block) => block.trim())
+        .filter(Boolean);
+
+    return (
+        <div className={articleBodyTypography}>
+            {blocks.map((block, index) => {
+                const lines = block
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter(Boolean);
+
+                const isBulletList =
+                    lines.length > 0 &&
+                    lines.every((line) => /^[-•*]\s+/.test(line));
+
+                if (isBulletList) {
+                    return (
+                        <ul key={index}>
+                            {lines.map((line, liIdx) => (
+                                <li key={liIdx}>
+                                    {line.replace(/^[-•*]\s+/, "")}
+                                </li>
+                            ))}
+                        </ul>
+                    );
+                }
+
+                return <p key={index}>{renderMultilineText(block)}</p>;
+            })}
+        </div>
+    );
+}
 
 export default function ArticleDetail({ article, readNext = [] }) {
     if (!article) {
@@ -134,14 +211,33 @@ export default function ArticleDetail({ article, readNext = [] }) {
                 </div>
 
                 <main className="mx-auto w-full max-w-4xl px-4 py-8 md:py-12">
+                    {article.subtitle ? (
+                        <p className="mb-8 border-l-4 border-[#FBBF24] pl-4 text-lg font-medium leading-relaxed text-gray-200 sm:text-xl">
+                            {article.subtitle}
+                        </p>
+                    ) : null}
+
                     <hr className="my-8 border-neutral-800" />
 
-                    <div
-                        className={articleBodyTypography}
-                        dangerouslySetInnerHTML={{
-                            __html: article.content.trim(),
-                        }}
-                    />
+                    <ArticleContent content={article.content} />
+
+                    {Array.isArray(article.galleryImages) &&
+                    article.galleryImages.length > 0 ? (
+                        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            {article.galleryImages.map((imgSrc, idx) => (
+                                <div
+                                    key={idx}
+                                    className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900"
+                                >
+                                    <img
+                                        src={imgSrc}
+                                        alt={`${article.title} image ${idx + 2}`}
+                                        className="h-64 w-full object-cover"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    ) : null}
 
                     <hr className="my-8 border-neutral-800" />
                 </main>

@@ -114,14 +114,22 @@ class NewsController extends Controller
                 ];
             });
 
+        $wordCount = str_word_count(strip_tags((string) ($article->news_content ?? '')));
+        $readMinutes = max(1, (int) ceil($wordCount / 200));
+
         return Inertia::render('News/ArticleDetail', [
             'article' => [
                 'slug' => $article->news_canonical,
                 'title' => $article->news_title,
+                'subtitle' => $article->news_subtitle,
                 'category' => $article->news_state,
                 'date' => $article->news_published ? date('M d, Y', strtotime($article->news_published)) : '',
-                'readTime' => '3 min read', // Placeholder
+                'readTime' => "{$readMinutes} min read",
                 'heroImage' => $article->image,
+                'galleryImages' => array_values(array_filter([
+                    $article->image2,
+                    $article->image3,
+                ])),
                 'content' => $article->news_content ?? '',
                 'author' => [
                     'name' => $article->news_writer ?? 'Admin',
