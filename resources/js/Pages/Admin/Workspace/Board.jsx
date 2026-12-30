@@ -63,6 +63,60 @@ function getListStage(title = '') {
     return 'task';
 }
 
+const STAGE_META = {
+    task: {
+        dot: 'bg-[#FBBF24]',
+        topBar: 'from-[#FBBF24]/70 via-[#FBBF24]/20 to-transparent',
+        count: 'border-[#FBBF24]/25 bg-[#FBBF24]/10 text-[#FBBF24]',
+        emptyTitle: 'No tasks queued',
+        emptyHint: 'New or approved tasks appear here.',
+    },
+    revision: {
+        dot: 'bg-rose-400',
+        topBar: 'from-rose-400/70 via-rose-400/20 to-transparent',
+        count: 'border-rose-400/25 bg-rose-500/10 text-rose-300',
+        emptyTitle: 'No revisions needed',
+        emptyHint: 'Returned tasks will show up here.',
+    },
+    in_progress: {
+        dot: 'bg-sky-400',
+        topBar: 'from-sky-400/70 via-sky-400/20 to-transparent',
+        count: 'border-sky-400/25 bg-sky-500/10 text-sky-300',
+        emptyTitle: 'Nothing in progress',
+        emptyHint: 'Grab a task to start working on it.',
+    },
+    in_review: {
+        dot: 'bg-violet-400',
+        topBar: 'from-violet-400/70 via-violet-400/20 to-transparent',
+        count: 'border-violet-400/25 bg-violet-500/10 text-violet-300',
+        emptyTitle: 'Review queue empty',
+        emptyHint: 'Submitted work awaits checking here.',
+    },
+    done: {
+        dot: 'bg-emerald-400',
+        topBar: 'from-emerald-400/70 via-emerald-400/20 to-transparent',
+        count: 'border-emerald-400/25 bg-emerald-500/10 text-emerald-300',
+        emptyTitle: 'No completed tasks yet',
+        emptyHint: 'Approved tasks will land here.',
+    },
+};
+
+const PRIORITY_STRIPE = {
+    low: 'bg-zinc-500/70',
+    medium: 'bg-sky-400',
+    high: 'bg-amber-400',
+    urgent: 'bg-rose-500',
+};
+
+function formatShortDueDate(dateStr) {
+    if (!dateStr) return '';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 export default function WorkspaceBoard({
     workspace,
     board,
@@ -633,26 +687,41 @@ export default function WorkspaceBoard({
           )
         : 'task';
 
+    const boardStats = useMemo(() => {
+        let total = 0;
+        let done = 0;
+        let inProgress = 0;
+        lists.forEach((l) => {
+            const stage = getListStage(l.title);
+            const count = (l.cards ?? []).length;
+            total += count;
+            if (stage === 'done') done += count;
+            if (stage === 'in_progress') inProgress += count;
+        });
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        return { total, done, inProgress, pct };
+    }, [lists]);
+
     return (
-        <div className="flex min-h-screen flex-col bg-[#09090b] text-white">
+        <div className="flex min-h-screen flex-col bg-[#09090D] text-white">
             <Head title={`${board.title} — ${workspace.name}`} />
 
             {/* Standalone Project Top Bar (No Sidebar, No Footer) */}
             <header
-                className={`sticky top-0 z-30 border-b border-white/10 ${theme.bannerClass} backdrop-blur-md`}
+                className={`sticky top-0 z-30 border-b border-white/[0.08] ${theme.bannerClass} shadow-[0_6px_28px_rgba(0,0,0,0.45)] backdrop-blur-xl`}
             >
                 <div className="px-4 py-3 sm:px-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
-                            <div className="flex min-w-0 items-center gap-2.5">
-                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FBBF24]/35 bg-[#FBBF24]/15 text-xs font-extrabold text-[#FBBF24]">
+                            <div className="flex min-w-0 items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/15 text-xs font-extrabold text-[#FBBF24] shadow-[0_0_20px_rgba(251,191,36,0.12)]">
                                     {getInitials(workspace.name)}
                                 </span>
                                 <div className="min-w-0">
-                                    <p className="truncate text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                                    <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200/70">
                                         {workspace.name}
                                     </p>
-                                    <h1 className="truncate text-sm font-bold text-white sm:text-base">
+                                    <h1 className="truncate font-heading text-base font-bold leading-tight text-white sm:text-lg">
                                         {board.title}
                                     </h1>
                                 </div>
@@ -661,7 +730,12 @@ export default function WorkspaceBoard({
                             <button
                                 type="button"
                                 onClick={handleToggleStar}
-                                className="rounded-xl border border-white/10 bg-black/35 p-2 text-zinc-300 transition hover:text-[#FBBF24]"
+                                aria-label={
+                                    board.is_starred
+                                        ? 'Unstar project'
+                                        : 'Star project'
+                                }
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-black/35 text-zinc-300 transition hover:border-[#FBBF24]/40 hover:text-[#FBBF24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
                                 title={
                                     board.is_starred
                                         ? 'Unstar project'
@@ -703,9 +777,9 @@ export default function WorkspaceBoard({
                                 <button
                                     type="button"
                                     onClick={() => openCreateTaskModal()}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FBBF24] px-3.5 py-1.5 text-xs font-bold text-black transition hover:bg-[#FCD34D]"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FBBF24] px-3.5 text-xs font-bold text-black shadow-[0_4px_16px_rgba(251,191,36,0.22)] transition hover:bg-[#FCD34D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121216]"
                                 >
-                                    <Plus className="h-3.5 w-3.5" />
+                                    <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
                                     {canManageTasks
                                         ? 'New Task'
                                         : 'Propose Task'}
@@ -713,18 +787,18 @@ export default function WorkspaceBoard({
                             ) : null}
 
                             {/* Member Avatars */}
-                            <div className="flex -space-x-2">
+                            <div className="hidden -space-x-2 sm:flex">
                                 {assignableMembers.slice(0, 6).map((m) => (
                                     <span
                                         key={m.admin_user_id}
                                         title={`${m.name} — ${m.team_role} (${m.access_role})`}
-                                        className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#121216] bg-[#27272a] text-[11px] font-bold text-[#FBBF24]"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#141418] bg-[#222229] text-[11px] font-bold text-[#FBBF24] ring-1 ring-white/5"
                                     >
                                         {getInitials(m.name)}
                                     </span>
                                 ))}
                                 {assignableMembers.length > 6 ? (
-                                    <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#121216] bg-white/10 text-[10px] font-bold text-white">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#141418] bg-white/10 text-[10px] font-bold text-white">
                                         +{assignableMembers.length - 6}
                                     </span>
                                 ) : null}
@@ -733,7 +807,7 @@ export default function WorkspaceBoard({
                             <button
                                 type="button"
                                 onClick={() => setMembersOpen(true)}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#FBBF24]/50 hover:text-white"
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-black/35 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#FBBF24]/45 hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
                             >
                                 <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
                                 Members ({assignableMembers.length})
@@ -742,7 +816,7 @@ export default function WorkspaceBoard({
                             <button
                                 type="button"
                                 onClick={() => setActivityOpen(true)}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#FBBF24]/50 hover:text-white"
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-black/35 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#FBBF24]/45 hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
                             >
                                 <Activity className="h-3.5 w-3.5 text-[#FBBF24]" />
                                 Activity
@@ -752,7 +826,7 @@ export default function WorkspaceBoard({
                                 <button
                                     type="button"
                                     onClick={() => setSettingsOpen(true)}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#FBBF24]/50 hover:text-white"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/12 bg-black/35 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#FBBF24]/45 hover:bg-black/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
                                 >
                                     <Settings className="h-3.5 w-3.5" />
                                     Settings
@@ -760,7 +834,7 @@ export default function WorkspaceBoard({
                             ) : null}
 
                             {currentActor ? (
-                                <div className="flex items-center gap-2.5 border-l border-white/15 pl-3">
+                                <div className="flex items-center gap-2.5 border-l border-white/12 pl-3">
                                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#FBBF24]/40 bg-[#FBBF24]/15 text-xs font-bold text-[#FBBF24]">
                                         {getInitials(currentActor.name)}
                                     </span>
@@ -777,63 +851,96 @@ export default function WorkspaceBoard({
                         </div>
                     </div>
 
-                    {/* Filter Toolbar */}
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2.5">
-                        <div className="relative min-w-[200px] max-w-xs flex-1">
-                            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                            <input
-                                type="text"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search tasks..."
-                                className="w-full rounded-lg border border-white/10 bg-black/40 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                            />
+                    {/* Filter Toolbar + Board Progress */}
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-2.5">
+                        <div className="flex flex-1 flex-wrap items-center gap-2">
+                            <div className="relative min-w-[200px] max-w-xs flex-1">
+                                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                                <input
+                                    type="text"
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    placeholder="Search tasks..."
+                                    aria-label="Search tasks"
+                                    className="h-8 w-full rounded-lg border border-white/12 bg-black/45 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                />
+                            </div>
+
+                            <select
+                                value={roleFilter}
+                                onChange={(e) => setRoleFilter(e.target.value)}
+                                aria-label="Filter by job description"
+                                className="h-8 rounded-lg border border-white/12 bg-black/45 px-3 text-xs text-zinc-200 [color-scheme:dark] transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                            >
+                                <option value="all">All Job Descriptions</option>
+                                {visibleJobDescriptions.map((r) => (
+                                    <option key={r} value={r}>
+                                        {r}
+                                    </option>
+                                ))}
+                            </select>
+
+                            <select
+                                value={priorityFilter}
+                                onChange={(e) =>
+                                    setPriorityFilter(e.target.value)
+                                }
+                                aria-label="Filter by priority"
+                                className="h-8 rounded-lg border border-white/12 bg-black/45 px-3 text-xs text-zinc-200 [color-scheme:dark] transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                            >
+                                <option value="all">All Priorities</option>
+                                {Object.entries(PRIORITY_STYLES).map(
+                                    ([key, info]) => (
+                                        <option key={key} value={key}>
+                                            {info.label}
+                                        </option>
+                                    ),
+                                )}
+                            </select>
+
+                            {search ||
+                            roleFilter !== 'all' ||
+                            priorityFilter !== 'all' ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSearch('');
+                                        setRoleFilter('all');
+                                        setPriorityFilter('all');
+                                    }}
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 bg-white/10 px-2.5 text-xs font-medium text-zinc-200 transition hover:bg-white/15 hover:text-white"
+                                >
+                                    <X className="h-3 w-3" />
+                                    Clear
+                                </button>
+                            ) : null}
                         </div>
 
-                        <select
-                            value={roleFilter}
-                            onChange={(e) => setRoleFilter(e.target.value)}
-                            className="rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#FBBF24]"
-                        >
-                            <option value="all">All Job Descriptions</option>
-                            {visibleJobDescriptions.map((r) => (
-                                <option key={r} value={r}>
-                                    {r}
-                                </option>
-                            ))}
-                        </select>
-
-                        <select
-                            value={priorityFilter}
-                            onChange={(e) => setPriorityFilter(e.target.value)}
-                            className="rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#FBBF24]"
-                        >
-                            <option value="all">All Priorities</option>
-                            {Object.entries(PRIORITY_STYLES).map(
-                                ([key, info]) => (
-                                    <option key={key} value={key}>
-                                        {info.label}
-                                    </option>
-                                ),
-                            )}
-                        </select>
-
-                        {search ||
-                        roleFilter !== 'all' ||
-                        priorityFilter !== 'all' ? (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSearch('');
-                                    setRoleFilter('all');
-                                    setPriorityFilter('all');
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white"
-                            >
-                                <X className="h-3 w-3" />
-                                Clear
-                            </button>
-                        ) : null}
+                        {/* Compact Board Velocity Pill */}
+                        <div className="hidden items-center gap-3 rounded-lg border border-white/[0.08] bg-black/35 px-3 py-1.5 text-[11px] lg:flex">
+                            <span className="font-semibold text-zinc-300">
+                                <strong className="text-white">
+                                    {boardStats.total}
+                                </strong>{' '}
+                                {boardStats.total === 1 ? 'task' : 'tasks'}
+                            </span>
+                            <span className="h-3 w-px bg-white/10" />
+                            <span className="text-sky-300">
+                                {boardStats.inProgress} active
+                            </span>
+                            <span className="h-3 w-px bg-white/10" />
+                            <div className="flex items-center gap-2">
+                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/10">
+                                    <div
+                                        className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                                        style={{ width: `${boardStats.pct}%` }}
+                                    />
+                                </div>
+                                <span className="font-bold text-emerald-300">
+                                    {boardStats.pct}%
+                                </span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </header>
@@ -920,310 +1027,417 @@ export default function WorkspaceBoard({
                 </section>
             ) : null}
 
-            {/* Full-Viewport Standalone Kanban Canvas (Fixed Workflow Columns, No Add Another List) */}
-            <main className="flex flex-1 items-start gap-4 overflow-x-auto px-4 py-5 sm:px-6">
+            {/* Full-Viewport Standalone Kanban Canvas (Fixed Workflow Columns) */}
+            <main className="flex flex-1 items-stretch gap-3.5 overflow-x-auto bg-[radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] px-4 py-5 [background-size:22px_22px] sm:px-6">
                 {lists.map((list) => {
                     const listStage = getListStage(list.title);
+                    const stageMeta = STAGE_META[listStage] ?? STAGE_META.task;
                     const visibleCards = list.cards.filter(matchesFilters);
                     const isDropTarget = dragOverListId === list.id;
 
                     return (
-                        <div
+                        <section
                             key={list.id}
+                            aria-label={`${list.title} column`}
                             onDragOver={(e) => onListDragOver(e, list)}
                             onDragLeave={() => {
                                 if (dragOverListId === list.id)
                                     setDragOverListId(null);
                             }}
                             onDrop={(e) => onListDrop(e, list)}
-                            className={`flex w-72 shrink-0 flex-col rounded-2xl border bg-[#121216] p-3 transition ${
+                            className={`flex min-h-[calc(100dvh-168px)] w-[290px] shrink-0 flex-col overflow-hidden rounded-2xl border bg-[#111116]/95 transition-all xl:min-w-[248px] xl:flex-1 ${
                                 isDropTarget
-                                    ? 'border-[#FBBF24] ring-1 ring-[#FBBF24]/50'
-                                    : 'border-white/10'
+                                    ? 'border-[#FBBF24] bg-[#16161E] ring-2 ring-[#FBBF24]/30'
+                                    : 'border-white/[0.08]'
                             }`}
                         >
+                            {/* Semantic Stage Top Accent */}
+                            <div
+                                className={`h-[2px] w-full shrink-0 bg-gradient-to-r ${stageMeta.topBar}`}
+                            />
+
                             {/* List Header */}
-                            <div className="mb-3 flex items-center justify-between gap-2 px-1">
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <h3 className="truncate text-sm font-bold text-white">
+                            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3.5 py-3">
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <span
+                                        className={`h-2 w-2 shrink-0 rounded-full ${stageMeta.dot}`}
+                                    />
+                                    <h2 className="truncate text-[13px] font-bold tracking-tight text-zinc-100">
                                         {list.title}
-                                    </h3>
-                                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
-                                        {visibleCards.length}
-                                    </span>
+                                    </h2>
                                 </div>
+                                <span
+                                    className={`inline-flex min-w-[22px] shrink-0 items-center justify-center rounded-full border px-2 py-0.5 text-[11px] font-bold leading-none ${stageMeta.count}`}
+                                >
+                                    {visibleCards.length}
+                                </span>
                             </div>
 
-                            {/* Cards */}
-                            <div className="space-y-2.5">
-                                {visibleCards.map((card, cardIdx) => {
-                                    const priorityInfo =
-                                        PRIORITY_STYLES[card.priority] ??
-                                        PRIORITY_STYLES.medium;
-                                    const totalChecks = (card.checklists ?? [])
-                                        .length;
-                                    const doneChecks = (
-                                        card.checklists ?? []
-                                    ).filter((c) => c.is_completed).length;
-                                    const isOverdue =
-                                        listStage !== 'done' &&
-                                        card.due_date &&
-                                        new Date(card.due_date) < new Date();
-                                    const assignedToMe = isAssignedToMe(card);
-                                    const draggable = canDragCard(
-                                        card,
-                                        listStage,
-                                    );
-
-                                    const hasSubmissionOutput =
-                                        (card.submission_links ?? []).length >
-                                            0 ||
-                                        (card.submission_attachments ?? [])
-                                            .length > 0 ||
-                                        Boolean(
-                                            (
-                                                card.submission_notes || ''
-                                            ).trim(),
+                            {/* Cards / Empty Lane */}
+                            <div className="flex flex-1 flex-col gap-2.5 p-3">
+                                {visibleCards.length === 0 ? (
+                                    <div
+                                        className={`flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed px-4 py-10 text-center transition ${
+                                            isDropTarget
+                                                ? 'border-[#FBBF24]/60 bg-[#FBBF24]/[0.06]'
+                                                : 'border-white/[0.07] bg-white/[0.015]'
+                                        }`}
+                                    >
+                                        <span
+                                            className={`mb-2 h-2 w-2 rounded-full opacity-60 ${stageMeta.dot}`}
+                                        />
+                                        <p className="text-xs font-semibold text-zinc-400">
+                                            {isDropTarget
+                                                ? 'Drop task here'
+                                                : stageMeta.emptyTitle}
+                                        </p>
+                                        <p className="mt-1 max-w-[190px] text-[11px] leading-relaxed text-zinc-500">
+                                            {stageMeta.emptyHint}
+                                        </p>
+                                    </div>
+                                ) : (
+                                    visibleCards.map((card, cardIdx) => {
+                                        const priorityInfo =
+                                            PRIORITY_STYLES[card.priority] ??
+                                            PRIORITY_STYLES.medium;
+                                        const priorityStripe =
+                                            PRIORITY_STRIPE[card.priority] ??
+                                            PRIORITY_STRIPE.medium;
+                                        const totalChecks = (
+                                            card.checklists ?? []
+                                        ).length;
+                                        const doneChecks = (
+                                            card.checklists ?? []
+                                        ).filter((c) => c.is_completed).length;
+                                        const checkPct =
+                                            totalChecks > 0
+                                                ? Math.round(
+                                                      (doneChecks /
+                                                          totalChecks) *
+                                                          100,
+                                                  )
+                                                : 0;
+                                        const isOverdue =
+                                            listStage !== 'done' &&
+                                            card.due_date &&
+                                            new Date(card.due_date) <
+                                                new Date();
+                                        const assignedToMe =
+                                            isAssignedToMe(card);
+                                        const draggable = canDragCard(
+                                            card,
+                                            listStage,
                                         );
-                                    const canReturnToTask =
-                                        isMember &&
-                                        listStage === 'in_progress' &&
-                                        assignedToMe &&
-                                        doneChecks === 0 &&
-                                        !hasSubmissionOutput;
-                                    const refCount =
-                                        (card.reference_links ?? []).length +
-                                        (card.reference_attachments ?? [])
-                                            .length;
-                                    const requiredDeliverables =
-                                        card.required_deliverables ?? [];
 
-                                    return (
-                                        <div
-                                            key={card.id}
-                                            draggable={draggable}
-                                            onDragStart={(e) =>
-                                                onCardDragStart(
-                                                    e,
-                                                    card,
-                                                    list.id,
-                                                    listStage,
-                                                )
-                                            }
-                                            onDragEnd={() => {
-                                                setDragCard(null);
-                                                setDragOverListId(null);
-                                            }}
-                                            onDrop={(e) =>
-                                                onListDrop(e, list, cardIdx)
-                                            }
-                                            onClick={() => setActiveCard(card)}
-                                            className="group cursor-pointer rounded-xl border border-white/10 bg-[#1a1a20] p-3 transition hover:border-[#FBBF24]/50 hover:bg-[#1f1f27]"
-                                        >
-                                            {/* Labels & Priority */}
-                                            <div className="mb-2 flex flex-wrap items-center gap-1">
+                                        const hasSubmissionOutput =
+                                            (card.submission_links ?? [])
+                                                .length > 0 ||
+                                            (card.submission_attachments ?? [])
+                                                .length > 0 ||
+                                            Boolean(
+                                                (
+                                                    card.submission_notes || ''
+                                                ).trim(),
+                                            );
+                                        const canReturnToTask =
+                                            isMember &&
+                                            listStage === 'in_progress' &&
+                                            assignedToMe &&
+                                            doneChecks === 0 &&
+                                            !hasSubmissionOutput;
+                                        const refCount =
+                                            (card.reference_links ?? [])
+                                                .length +
+                                            (card.reference_attachments ?? [])
+                                                .length;
+                                        const requiredDeliverables =
+                                            card.required_deliverables ?? [];
+
+                                        return (
+                                            <div
+                                                key={card.id}
+                                                draggable={draggable}
+                                                onDragStart={(e) =>
+                                                    onCardDragStart(
+                                                        e,
+                                                        card,
+                                                        list.id,
+                                                        listStage,
+                                                    )
+                                                }
+                                                onDragEnd={() => {
+                                                    setDragCard(null);
+                                                    setDragOverListId(null);
+                                                }}
+                                                onDrop={(e) =>
+                                                    onListDrop(e, list, cardIdx)
+                                                }
+                                                onClick={() =>
+                                                    setActiveCard(card)
+                                                }
+                                                className="group relative cursor-pointer overflow-hidden rounded-xl border border-white/[0.09] bg-[#18181F] p-3.5 pl-4 shadow-[0_2px_10px_rgba(0,0,0,0.28)] transition-all duration-150 hover:border-white/20 hover:bg-[#1E1E27] hover:shadow-[0_10px_24px_rgba(0,0,0,0.45)]"
+                                            >
+                                                {/* Subtle Left Priority Stripe */}
                                                 <span
-                                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase ${priorityInfo.badge}`}
-                                                >
-                                                    {priorityInfo.label}
-                                                </span>
-                                                {(card.labels ?? []).map(
-                                                    (lbl) => (
-                                                        <span
-                                                            key={lbl.name}
-                                                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${LABEL_COLOR_CLASSES[lbl.color] ?? 'border-white/15 bg-white/10 text-zinc-300'}`}
-                                                        >
-                                                            {lbl.name}
-                                                        </span>
-                                                    ),
-                                                )}
-                                            </div>
+                                                    aria-hidden="true"
+                                                    className={`absolute bottom-0 left-0 top-0 w-[3px] ${priorityStripe}`}
+                                                />
 
-                                            <p className="text-sm font-semibold text-white group-hover:text-[#FBBF24]">
-                                                {card.title}
-                                            </p>
-
-                                            {/* Revision Note Preview */}
-                                            {card.revision_note &&
-                                            listStage === 'revision' ? (
-                                                <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-[10px] text-rose-200">
-                                                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
-                                                    <span className="line-clamp-2">
-                                                        {card.revision_note}
+                                                {/* Labels & Priority */}
+                                                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                                                    <span
+                                                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${priorityInfo.badge}`}
+                                                    >
+                                                        {priorityInfo.label}
                                                     </span>
-                                                </div>
-                                            ) : null}
-
-                                            {/* Required Deliverable & Reference Hint Badges */}
-                                            {requiredDeliverables.length > 0 ? (
-                                                <div className="mt-2 flex flex-wrap items-center gap-1">
-                                                    {requiredDeliverables.map(
-                                                        (req) => (
+                                                    {(card.labels ?? []).map(
+                                                        (lbl) => (
                                                             <span
-                                                                key={req}
-                                                                className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200"
+                                                                key={lbl.name}
+                                                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${LABEL_COLOR_CLASSES[lbl.color] ?? 'border-white/15 bg-white/10 text-zinc-300'}`}
                                                             >
-                                                                <FileCheck2 className="h-2.5 w-2.5" />
-                                                                Req:{' '}
-                                                                {req === 'link'
-                                                                    ? 'Link'
-                                                                    : req ===
-                                                                        'attachment'
-                                                                      ? 'Proof File'
-                                                                      : 'Notes'}
+                                                                {lbl.name}
                                                             </span>
                                                         ),
                                                     )}
                                                 </div>
-                                            ) : null}
 
-                                            {/* Card Footer Metadata */}
-                                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                                                <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
-                                                    {card.due_date ? (
-                                                        <span
-                                                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
-                                                                isOverdue
-                                                                    ? 'bg-rose-500/20 text-rose-300'
-                                                                    : 'bg-white/5 text-zinc-300'
-                                                            }`}
-                                                        >
-                                                            <Calendar className="h-3 w-3" />
-                                                            {card.due_date}
+                                                <p className="text-[13.5px] font-semibold leading-snug text-zinc-100 transition-colors group-hover:text-[#FBBF24]">
+                                                    {card.title}
+                                                </p>
+
+                                                {/* Revision Note Preview */}
+                                                {card.revision_note &&
+                                                listStage === 'revision' ? (
+                                                    <div className="mt-2.5 flex items-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-rose-200">
+                                                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                                                        <span className="line-clamp-2">
+                                                            {card.revision_note}
                                                         </span>
-                                                    ) : null}
-                                                    {refCount > 0 ? (
+                                                    </div>
+                                                ) : null}
+
+                                                {/* Required Deliverable Badges */}
+                                                {requiredDeliverables.length >
+                                                0 ? (
+                                                    <div className="mt-2.5 flex flex-wrap items-center gap-1">
+                                                        {requiredDeliverables.map(
+                                                            (req) => (
+                                                                <span
+                                                                    key={req}
+                                                                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/25 bg-amber-500/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-amber-200"
+                                                                >
+                                                                    <FileCheck2 className="h-3 w-3 text-amber-300" />
+                                                                    Req:{' '}
+                                                                    {req ===
+                                                                    'link'
+                                                                        ? 'Link'
+                                                                        : req ===
+                                                                            'attachment'
+                                                                          ? 'Proof File'
+                                                                          : 'Notes'}
+                                                                </span>
+                                                            ),
+                                                        )}
+                                                    </div>
+                                                ) : null}
+
+                                                {/* Mini Checklist Progress Bar */}
+                                                {totalChecks > 0 ? (
+                                                    <div className="mt-3 flex items-center gap-2">
+                                                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                                                            <div
+                                                                className={`h-full rounded-full transition-all duration-300 ${
+                                                                    doneChecks ===
+                                                                    totalChecks
+                                                                        ? 'bg-emerald-400'
+                                                                        : 'bg-[#FBBF24]'
+                                                                }`}
+                                                                style={{
+                                                                    width: `${checkPct}%`,
+                                                                }}
+                                                            />
+                                                        </div>
                                                         <span
-                                                            title="Reference links / files"
-                                                            className="inline-flex items-center gap-1 text-sky-300"
-                                                        >
-                                                            <Paperclip className="h-3 w-3" />
-                                                            {refCount}
-                                                        </span>
-                                                    ) : null}
-                                                    {hasSubmissionOutput ? (
-                                                        <span
-                                                            title="Submitted output / proof attached"
-                                                            className="inline-flex items-center gap-1 text-emerald-400"
-                                                        >
-                                                            <FileCheck2 className="h-3 w-3" />
-                                                            Proof
-                                                        </span>
-                                                    ) : null}
-                                                    {totalChecks > 0 ? (
-                                                        <span
-                                                            className={`inline-flex items-center gap-1 ${
+                                                            className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
                                                                 doneChecks ===
                                                                 totalChecks
                                                                     ? 'text-emerald-400'
-                                                                    : ''
+                                                                    : 'text-zinc-400'
                                                             }`}
                                                         >
                                                             <CheckSquare className="h-3 w-3" />
                                                             {doneChecks}/
                                                             {totalChecks}
                                                         </span>
-                                                    ) : null}
-                                                    {(card.comments ?? [])
-                                                        .length > 0 ? (
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <MessageSquare className="h-3 w-3" />
-                                                            {
-                                                                card.comments
-                                                                    .length
-                                                            }
-                                                        </span>
-                                                    ) : null}
-                                                </div>
+                                                    </div>
+                                                ) : null}
 
-                                                {/* Multiple Assignees */}
-                                                {(card.assignee_ids ?? [])
-                                                    .length > 0 ? (
-                                                    <div className="flex -space-x-1.5">
-                                                        {card.assignee_ids
-                                                            .slice(0, 4)
-                                                            .map((id) => {
-                                                                const m =
-                                                                    memberById[
-                                                                        id
-                                                                    ];
-                                                                if (!m)
-                                                                    return null;
-                                                                return (
-                                                                    <span
-                                                                        key={id}
-                                                                        title={`${m.name} (${m.team_role})`}
-                                                                        className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1a1a20] bg-[#FBBF24]/20 text-[9px] font-bold text-[#FBBF24]"
-                                                                    >
-                                                                        {getInitials(
-                                                                            m.name,
-                                                                        )}
-                                                                    </span>
-                                                                );
-                                                            })}
-                                                        {card.assignee_ids
-                                                            .length > 4 ? (
-                                                            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#1a1a20] bg-white/10 text-[9px] font-bold text-white">
-                                                                +
-                                                                {card
-                                                                    .assignee_ids
-                                                                    .length - 4}
+                                                {/* Card Footer Metadata */}
+                                                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+                                                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                                                        {card.due_date ? (
+                                                            <span
+                                                                title={`Due ${card.due_date}`}
+                                                                className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
+                                                                    isOverdue
+                                                                        ? 'bg-rose-500/15 text-rose-300'
+                                                                        : 'bg-white/[0.06] text-zinc-300'
+                                                                }`}
+                                                            >
+                                                                <Calendar className="h-3 w-3" />
+                                                                {formatShortDueDate(
+                                                                    card.due_date,
+                                                                )}
+                                                            </span>
+                                                        ) : null}
+                                                        {refCount > 0 ? (
+                                                            <span
+                                                                title="Reference links / files"
+                                                                className="inline-flex items-center gap-1 font-medium text-sky-300"
+                                                            >
+                                                                <Paperclip className="h-3 w-3" />
+                                                                {refCount}
+                                                            </span>
+                                                        ) : null}
+                                                        {hasSubmissionOutput ? (
+                                                            <span
+                                                                title="Submitted output / proof attached"
+                                                                className="inline-flex items-center gap-1 font-medium text-emerald-400"
+                                                            >
+                                                                <FileCheck2 className="h-3 w-3" />
+                                                                Proof
+                                                            </span>
+                                                        ) : null}
+                                                        {(card.comments ?? [])
+                                                            .length > 0 ? (
+                                                            <span className="inline-flex items-center gap-1 font-medium text-zinc-400">
+                                                                <MessageSquare className="h-3 w-3" />
+                                                                {
+                                                                    card
+                                                                        .comments
+                                                                        .length
+                                                                }
                                                             </span>
                                                         ) : null}
                                                     </div>
+
+                                                    {/* Multiple Assignees */}
+                                                    {(card.assignee_ids ?? [])
+                                                        .length > 0 ? (
+                                                        <div className="flex -space-x-1.5">
+                                                            {card.assignee_ids
+                                                                .slice(0, 4)
+                                                                .map((id) => {
+                                                                    const m =
+                                                                        memberById[
+                                                                            id
+                                                                        ];
+                                                                    if (!m)
+                                                                        return null;
+                                                                    return (
+                                                                        <span
+                                                                            key={
+                                                                                id
+                                                                            }
+                                                                            title={`${m.name} (${m.team_role})`}
+                                                                            className="flex h-6 w-6 items-center justify-center rounded-full border border-[#18181F] bg-[#FBBF24]/20 text-[9px] font-bold text-[#FBBF24]"
+                                                                        >
+                                                                            {getInitials(
+                                                                                m.name,
+                                                                            )}
+                                                                        </span>
+                                                                    );
+                                                                })}
+                                                            {card.assignee_ids
+                                                                .length > 4 ? (
+                                                                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#18181F] bg-white/10 text-[9px] font-bold text-white">
+                                                                    +
+                                                                    {card
+                                                                        .assignee_ids
+                                                                        .length -
+                                                                        4}
+                                                                </span>
+                                                            ) : null}
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+
+                                                {/* Quick Workflow Action Buttons */}
+                                                {isMember &&
+                                                listStage === 'task' &&
+                                                !assignedToMe ? (
+                                                    <button
+                                                        type="button"
+                                                        disabled={
+                                                            workflowBusyId ===
+                                                            card.id
+                                                        }
+                                                        onClick={(e) =>
+                                                            handleQuickGrab(
+                                                                e,
+                                                                card,
+                                                            )
+                                                        }
+                                                        className="mt-3 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#FBBF24]/40 bg-[#FBBF24]/12 text-[11px] font-bold text-[#FBBF24] transition hover:bg-[#FBBF24] hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] disabled:opacity-50"
+                                                    >
+                                                        <Hand className="h-3.5 w-3.5" />
+                                                        Grab Task
+                                                    </button>
                                                 ) : null}
-                                            </div>
 
-                                            {/* Quick Workflow Action Buttons */}
-                                            {isMember &&
-                                            listStage === 'task' &&
-                                            !assignedToMe ? (
-                                                <button
-                                                    type="button"
-                                                    disabled={
-                                                        workflowBusyId ===
-                                                        card.id
-                                                    }
-                                                    onClick={(e) =>
-                                                        handleQuickGrab(e, card)
-                                                    }
-                                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FBBF24]/40 bg-[#FBBF24]/15 py-1.5 text-[11px] font-bold text-[#FBBF24] transition hover:bg-[#FBBF24] hover:text-black disabled:opacity-50"
-                                                >
-                                                    <Hand className="h-3 w-3" />
-                                                    Grab Task
-                                                </button>
-                                            ) : null}
+                                                {isMember &&
+                                                ((listStage === 'task' &&
+                                                    assignedToMe) ||
+                                                    (listStage === 'revision' &&
+                                                        assignedToMe)) ? (
+                                                    <button
+                                                        type="button"
+                                                        disabled={
+                                                            workflowBusyId ===
+                                                            card.id
+                                                        }
+                                                        onClick={(e) =>
+                                                            handleQuickGrab(
+                                                                e,
+                                                                card,
+                                                            )
+                                                        }
+                                                        className="mt-3 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/12 text-[11px] font-bold text-sky-300 transition hover:bg-sky-500 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:opacity-50"
+                                                    >
+                                                        <Hand className="h-3.5 w-3.5" />
+                                                        {listStage ===
+                                                        'revision'
+                                                            ? 'Resume Work'
+                                                            : 'Start Task'}
+                                                    </button>
+                                                ) : null}
 
-                                            {isMember &&
-                                            ((listStage === 'task' &&
-                                                assignedToMe) ||
-                                                (listStage === 'revision' &&
-                                                    assignedToMe)) ? (
-                                                <button
-                                                    type="button"
-                                                    disabled={
-                                                        workflowBusyId ===
-                                                        card.id
-                                                    }
-                                                    onClick={(e) =>
-                                                        handleQuickGrab(e, card)
-                                                    }
-                                                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 py-1.5 text-[11px] font-bold text-sky-300 transition hover:bg-sky-500 hover:text-black disabled:opacity-50"
-                                                >
-                                                    <Hand className="h-3 w-3" />
-                                                    {listStage === 'revision'
-                                                        ? 'Resume Work'
-                                                        : 'Start Task'}
-                                                </button>
-                                            ) : null}
-
-                                            {isMember &&
-                                            listStage === 'in_progress' &&
-                                            assignedToMe ? (
-                                                <div
-                                                    className={`mt-2.5 grid gap-1.5 ${canReturnToTask ? 'grid-cols-2' : 'grid-cols-1'}`}
-                                                >
-                                                    {canReturnToTask ? (
+                                                {isMember &&
+                                                listStage === 'in_progress' &&
+                                                assignedToMe ? (
+                                                    <div
+                                                        className={`mt-3 grid gap-1.5 ${canReturnToTask ? 'grid-cols-2' : 'grid-cols-1'}`}
+                                                    >
+                                                        {canReturnToTask ? (
+                                                            <button
+                                                                type="button"
+                                                                disabled={
+                                                                    workflowBusyId ===
+                                                                    card.id
+                                                                }
+                                                                onClick={(e) =>
+                                                                    handleQuickRelease(
+                                                                        e,
+                                                                        card,
+                                                                    )
+                                                                }
+                                                                className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-zinc-500/40 bg-zinc-700/30 px-2 text-[11px] font-bold text-zinc-200 transition hover:bg-zinc-600/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 disabled:opacity-50"
+                                                            >
+                                                                <Undo2 className="h-3 w-3" />
+                                                                Return
+                                                            </button>
+                                                        ) : null}
                                                         <button
                                                             type="button"
                                                             disabled={
@@ -1231,115 +1445,98 @@ export default function WorkspaceBoard({
                                                                 card.id
                                                             }
                                                             onClick={(e) =>
-                                                                handleQuickRelease(
+                                                                handleQuickSubmitReview(
                                                                     e,
                                                                     card,
                                                                 )
                                                             }
-                                                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-500/40 bg-zinc-700/30 px-2 py-1.5 text-[10px] font-bold text-zinc-200 transition hover:bg-zinc-600/60 disabled:opacity-50"
+                                                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
                                                         >
-                                                            <Undo2 className="h-3 w-3" />
-                                                            Return
+                                                            <CheckCircle2 className="h-3 w-3" />
+                                                            Submit
                                                         </button>
-                                                    ) : null}
-                                                    <button
-                                                        type="button"
-                                                        disabled={
-                                                            workflowBusyId ===
-                                                            card.id
-                                                        }
-                                                        onClick={(e) =>
-                                                            handleQuickSubmitReview(
-                                                                e,
-                                                                card,
-                                                            )
-                                                        }
-                                                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black disabled:opacity-50"
-                                                    >
-                                                        <CheckCircle2 className="h-3 w-3" />
-                                                        Submit
-                                                    </button>
-                                                </div>
-                                            ) : null}
+                                                    </div>
+                                                ) : null}
 
-                                            {canReviewTasks &&
-                                            listStage === 'in_review' ? (
-                                                <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        disabled={
-                                                            workflowBusyId ===
-                                                            card.id
-                                                        }
-                                                        onClick={(e) =>
-                                                            handleQuickApproveDone(
-                                                                e,
-                                                                card,
-                                                            )
-                                                        }
-                                                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1.5 text-[10px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black disabled:opacity-50"
-                                                    >
-                                                        <CheckCircle2 className="h-3 w-3" />
-                                                        Mark Done
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        disabled={
-                                                            workflowBusyId ===
-                                                            card.id
-                                                        }
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setRevisionTarget(
-                                                                card,
-                                                            );
-                                                            setRevisionReason(
-                                                                '',
-                                                            );
-                                                        }}
-                                                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-rose-500/15 px-2 py-1.5 text-[10px] font-bold text-rose-300 transition hover:bg-rose-500 hover:text-white disabled:opacity-50"
-                                                    >
-                                                        <RotateCcw className="h-3 w-3" />
-                                                        Revision
-                                                    </button>
-                                                </div>
-                                            ) : null}
-                                        </div>
-                                    );
-                                })}
+                                                {canReviewTasks &&
+                                                listStage === 'in_review' ? (
+                                                    <div className="mt-3 grid grid-cols-2 gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            disabled={
+                                                                workflowBusyId ===
+                                                                card.id
+                                                            }
+                                                            onClick={(e) =>
+                                                                handleQuickApproveDone(
+                                                                    e,
+                                                                    card,
+                                                                )
+                                                            }
+                                                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-emerald-500/20 px-2 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
+                                                        >
+                                                            <CheckCircle2 className="h-3 w-3" />
+                                                            Mark Done
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={
+                                                                workflowBusyId ===
+                                                                card.id
+                                                            }
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setRevisionTarget(
+                                                                    card,
+                                                                );
+                                                                setRevisionReason(
+                                                                    '',
+                                                                );
+                                                            }}
+                                                            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-rose-500/15 px-2 text-[11px] font-bold text-rose-300 transition hover:bg-rose-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+                                                        >
+                                                            <RotateCcw className="h-3 w-3" />
+                                                            Revision
+                                                        </button>
+                                                    </div>
+                                                ) : null}
+                                            </div>
+                                        );
+                                    })
+                                )}
                             </div>
 
                             {/* Column Footer Action (Create Task on Task/Revision for Managers, Propose Task on Task for Members) */}
                             {canManageTasks &&
                             (listStage === 'task' ||
                                 listStage === 'revision') ? (
-                                <div className="mt-3">
+                                <div className="shrink-0 border-t border-white/[0.06] p-2.5">
                                     <button
                                         type="button"
                                         onClick={() =>
                                             openCreateTaskModal(list.id)
                                         }
-                                        className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-[#FBBF24]/10 hover:text-[#FBBF24]"
+                                        className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-transparent text-xs font-semibold text-zinc-400 transition hover:border-[#FBBF24]/25 hover:bg-[#FBBF24]/10 hover:text-[#FBBF24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
                                     >
-                                        <Plus className="h-4 w-4" />
+                                        <Plus className="h-3.5 w-3.5" />
                                         Add task
                                     </button>
                                 </div>
                             ) : canProposeTask && listStage === 'task' ? (
-                                <div className="mt-3">
+                                <div className="shrink-0 border-t border-white/[0.06] p-2.5">
                                     <button
                                         type="button"
                                         onClick={() =>
                                             openCreateTaskModal(list.id)
                                         }
-                                        className="flex w-full items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-zinc-400 transition hover:bg-amber-500/10 hover:text-amber-300"
+                                        className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-transparent text-xs font-semibold text-zinc-400 transition hover:border-amber-400/25 hover:bg-amber-500/10 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
                                     >
-                                        <Plus className="h-4 w-4" />
+                                        <Plus className="h-3.5 w-3.5" />
                                         Propose task (For Approval)
                                     </button>
                                 </div>
                             ) : null}
-                        </div>
+                        </section>
                     );
                 })}
             </main>
