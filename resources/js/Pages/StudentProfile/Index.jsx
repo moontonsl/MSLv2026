@@ -194,9 +194,9 @@ function RankEmblemCard({ rank, rankLevel, className = '' }) {
 
     return (
         <div
-            className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl px-3 py-3 text-center ${className}`}
+            className={`relative flex flex-col items-center justify-center overflow-hidden rounded-2xl px-3 py-2 text-center ${className}`}
             style={{
-                background: `radial-gradient(ellipse 80% 70% at 50% 42%, ${tier.glow} 0%, rgba(18, 18, 22, 0.35) 58%, transparent 100%)`,
+                background: `radial-gradient(ellipse 80% 70% at 50% 45%, ${tier.glow} 0%, rgba(18, 18, 22, 0.35) 58%, transparent 100%)`,
             }}
         >
             {tier.image && !imgFailed ? (
@@ -204,21 +204,16 @@ function RankEmblemCard({ rank, rankLevel, className = '' }) {
                     src={tier.image}
                     alt={`${displayLabel} rank emblem`}
                     onError={() => setImgFailed(true)}
-                    className="mb-2 h-20 w-20 object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.65)] sm:h-24 sm:w-24"
+                    className="mb-1.5 h-24 w-24 object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.65)] lg:h-32 lg:w-32"
                 />
             ) : (
-                <div className={`mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/5 ${tier.accent}`}>
-                    <Trophy className="h-7 w-7" />
+                <div className={`mb-2 flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5 ${tier.accent}`}>
+                    <Trophy className="h-8 w-8" />
                 </div>
             )}
             <p className="text-xs font-extrabold leading-tight tracking-wide text-white sm:text-sm">
                 {displayLabel}
             </p>
-            {rankLevel ? (
-                <span className="mt-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300">
-                    Tier {rankLevel}
-                </span>
-            ) : null}
         </div>
     );
 }
@@ -699,8 +694,8 @@ export default function Index(props) {
                                     </div>
                                 </div>
 
-                                <div className="flex items-center justify-between gap-3">
-                                    <div className="flex min-w-0 flex-col gap-1">
+                                <div className="flex items-stretch justify-between gap-3">
+                                    <div className="flex min-w-0 flex-col justify-center gap-1">
                                         {[
                                             ['IGN', profile.playerInformation.ign],
                                             ['UID', profile.playerInformation.uid],
@@ -740,7 +735,7 @@ export default function Index(props) {
                                     <RankEmblemCard
                                         rank={profile.playerInformation.rank}
                                         rankLevel={profile.playerInformation.rankLevel}
-                                        className="min-h-[144px] w-32 shrink-0"
+                                        className="w-32 shrink-0 self-stretch"
                                     />
                                 </div>
                             </SurfaceCard>
@@ -816,8 +811,8 @@ export default function Index(props) {
                                 </div>
                             </div>
 
-                            <div className="flex items-start justify-between gap-4">
-                                <div className="flex flex-col gap-1 py-1">
+                            <div className="flex items-stretch justify-between gap-4">
+                                <div className="flex flex-col justify-center gap-1 py-1">
                                     <div className="flex items-center gap-3">
                                         <div className="text-sm font-bold leading-5 text-stone-300">
                                             IGN
@@ -893,7 +888,7 @@ export default function Index(props) {
                                 <RankEmblemCard
                                     rank={profile.playerInformation.rank}
                                     rankLevel={profile.playerInformation.rankLevel}
-                                    className="min-h-[172px] w-40 shrink-0 rounded-3xl"
+                                    className="w-40 shrink-0 self-stretch rounded-3xl"
                                 />
                             </div>
                         </SurfaceCard>
