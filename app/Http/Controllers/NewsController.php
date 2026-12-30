@@ -2,19 +2,28 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\News;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 
 class NewsController extends Controller
 {
-    // Helper to resolve the correct image URL
+    private const FALLBACK_NEWS_IMAGE = '/storage/news/News%20-%20Holder.jpg';
+
+    // Helper to resolve the correct image URL with a valid fallback when file is missing on disk
     private function resolveImageUrl(?string $filename): string
     {
-        if (empty($filename)) return '/images/default-news-placeholder.jpg';
+        if (empty($filename)) {
+            return self::FALLBACK_NEWS_IMAGE;
+        }
         if (str_starts_with($filename, 'http://') || str_starts_with($filename, 'https://') || str_starts_with($filename, '/')) {
             return $filename;
         }
+        if (! Storage::disk('public')->exists('news/' . $filename)) {
+            return self::FALLBACK_NEWS_IMAGE;
+        }
+
         return '/storage/news/' . rawurlencode($filename);
     }
 
@@ -84,6 +93,21 @@ class NewsController extends Controller
         return response()->json($related);
     }
 
+    private function resolveOptionalImageUrl(?string $filename): ?string
+    {
+        if (empty($filename)) {
+            return null;
+        }
+        if (str_starts_with($filename, 'http://') || str_starts_with($filename, 'https://') || str_starts_with($filename, '/')) {
+            return $filename;
+        }
+        if (! Storage::disk('public')->exists('news/' . $filename)) {
+            return null;
+        }
+
+        return '/storage/news/' . rawurlencode($filename);
+    }
+
     // Show single article view
     public function show(string $canonical)
     {
@@ -92,8 +116,8 @@ class NewsController extends Controller
             ->firstOrFail();
 
         $article->image = $this->resolveImageUrl($article->news_img1);
-        $article->image2 = $article->news_img2 ? $this->resolveImageUrl($article->news_img2) : null;
-        $article->image3 = $article->news_img3 ? $this->resolveImageUrl($article->news_img3) : null;
+        $article->image2 = $this->resolveOptionalImageUrl($article->news_img2);
+        $article->image3 = $this->resolveOptionalImageUrl($article->news_img3);
 
         $readNext = News::where('news_canonical', '!=', $canonical)
             ->orderByDesc('news_published')

@@ -1,8 +1,10 @@
 import { Link } from '@inertiajs/react';
 import { ArrowRight, Calendar, Clock, Tag } from 'lucide-react';
 import HoverOutline from '@/Components/HoverOutline';
+import { useState } from 'react';
 
 const ACCENT = '#FBBF24';
+const FALLBACK_NEWS_IMAGE = '/storage/news/News%20-%20Holder.jpg';
 
 /**
  * @param {{
@@ -19,6 +21,10 @@ const ACCENT = '#FBBF24';
  * }} props
  */
 export default function ArticleCard({ article, articleClassName = '' }) {
+    const [imgSrc, setImgSrc] = useState(
+        article.heroImage || article.imageSrc || FALLBACK_NEWS_IMAGE,
+    );
+
     return (
         <article
             className={`relative group flex h-full w-full flex-col overflow-hidden rounded-lg border border-neutral-800 bg-[#111111] transition-all hover:-translate-y-1 hover:shadow-2xl md:rounded-2xl ${articleClassName}`}
@@ -27,10 +33,15 @@ export default function ArticleCard({ article, articleClassName = '' }) {
                 href={`/News/${article.slug}`}
                 className="flex min-h-0 flex-1 flex-col text-white no-underline visited:text-white hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A]"
             >
-                <div className="relative h-24 w-full shrink-0 overflow-hidden sm:h-32 md:h-56">
+                <div className="relative h-24 w-full shrink-0 overflow-hidden bg-neutral-900 sm:h-32 md:h-56">
                     <img
-                        src={article.heroImage || article.imageSrc}
+                        src={imgSrc}
                         alt=""
+                        onError={() => {
+                            if (imgSrc !== FALLBACK_NEWS_IMAGE) {
+                                setImgSrc(FALLBACK_NEWS_IMAGE);
+                            }
+                        }}
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                         loading="lazy"
                     />

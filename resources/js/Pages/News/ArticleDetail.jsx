@@ -4,6 +4,8 @@ import { Head, Link } from "@inertiajs/react";
 import { Calendar, ChevronLeft, Clock, Share2, User } from "lucide-react";
 import { Fragment } from "react";
 
+const FALLBACK_NEWS_IMAGE = "/storage/news/News%20-%20Holder.jpg";
+
 const articleBodyTypography =
     "text-base leading-8 text-gray-300 sm:text-[17px] sm:leading-[1.85] " +
     "[&_p]:mb-6 [&_p:last-child]:mb-0 [&_p]:leading-8 [&_p]:text-gray-300 " +
@@ -137,10 +139,16 @@ export default function ArticleDetail({ article, readNext = [] }) {
                 </div>
 
                 <div className="relative mx-auto w-full max-w-6xl">
-                    <div className="relative h-[240px] w-full overflow-hidden sm:h-[320px] md:h-[600px]">
+                    <div className="relative h-[240px] w-full overflow-hidden bg-neutral-900 sm:h-[320px] md:h-[600px]">
                         <img
-                            src={article.heroImage}
+                            src={article.heroImage || FALLBACK_NEWS_IMAGE}
                             alt=""
+                            onError={(e) => {
+                                if (!e.currentTarget.dataset.fallbackApplied) {
+                                    e.currentTarget.dataset.fallbackApplied = "1";
+                                    e.currentTarget.src = FALLBACK_NEWS_IMAGE;
+                                }
+                            }}
                             className="h-full w-full object-cover"
                         />
                         <div className="pointer-events-none absolute inset-0 hidden bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/60 to-transparent md:block" />
