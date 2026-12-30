@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
+use App\Models\News;
 use App\Models\User;
 use App\Services\MLBBService;
 use Exception;
@@ -11,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
 use Illuminate\Validation\Rule;
@@ -43,13 +45,51 @@ class StudentPortalController extends Controller
 
         $avatarUrl = $user->resolvedAvatarUrl();
 
+        $liveAnnouncements = [];
+        if (Schema::hasTable('msl_news_data')) {
+            $liveAnnouncements = News::query()
+                ->orderByDesc('news_published')
+                ->orderByDesc('id')
+                ->take(5)
+                ->get()
+                ->map(function (News $item) {
+                    $img = null;
+                    if (!empty($item->news_img1)) {
+                        $img = (str_starts_with($item->news_img1, 'http://') || str_starts_with($item->news_img1, 'https://') || str_starts_with($item->news_img1, '/'))
+                            ? $item->news_img1
+                            : '/storage/news/' . rawurlencode($item->news_img1);
+                    }
+
+                    return [
+                        'id' => $item->id,
+                        'title' => $item->news_writer ?: 'MSL Philippines',
+                        'headline' => $item->news_title,
+                        'posted' => $item->news_published
+                            ? 'Published ' . $item->news_published->format('M d, Y')
+                            : 'Latest Announcement',
+                        'body' => $item->news_subtitle ?: \Illuminate\Support\Str::limit(strip_tags((string) $item->news_content), 180),
+                        'icon' => '/msl%20campus%20icon%20image.png',
+                        'image' => $img,
+                        'href' => '/News/' . ($item->news_canonical ?: $item->id),
+                        'category' => $item->news_state ?: 'News',
+                        'reactions' => [
+                            ['id' => 'like', 'label' => 'Like', 'icon' => '/Buttons/Button%20-%20Like.png', 'count' => 0],
+                            ['id' => 'heart', 'label' => 'Heart', 'icon' => '/Buttons/Button%20-%20Heart.png', 'count' => 0],
+                            ['id' => 'react', 'label' => 'React', 'icon' => '/Buttons/Button%20-%20Haha.png', 'count' => 0],
+                        ],
+                    ];
+                })
+                ->values()
+                ->all();
+        }
+
         return Inertia::render('StudentProfile/Index', [
             'profile' => [
                 'playerName' => $user->name,
                 'playerUsername' => '@' . $user->username,
                 'playerGender' => strtolower($user->gender ?: 'male'),
                 'isVerified' => $user->status === 'active',
-                'playerLevel' => 'LVL ' . ($user->ml_level ?: 1),
+                'playerLevel' => $user->ml_level ? ('LVL ' . $user->ml_level) : 'LVL —',
                 'featuredIcon' => $avatarUrl,
                 'profileBackground' => $user->profile_background ?: '/profile-background.jpg',
                 'schoolName' => $user->university ?: 'N/A',
@@ -67,10 +107,12 @@ class StudentPortalController extends Controller
                     'server' => $user->ml_server ?: 'N/A',
                     'squad' => $user->squadName ?: 'N/A',
                     'role' => $user->inGameRole ?: 'N/A',
-                    'rank' => $user->ml_rank ?: 'N/A',
+                    'mainHero' => $user->mainHero ?: null,
+                    'rank' => $user->ml_rank ?: 'Unranked',
                     'rankLevel' => $user->ml_rank_level ?: null,
                 ],
             ],
+            'announcements' => $liveAnnouncements,
             'accountRenewal' => $renewalRequirements,
             'accountRenewalProfile' => [
                 'fullName' => $user->name,

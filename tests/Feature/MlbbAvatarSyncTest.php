@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\News;
 use App\Models\User;
 use App\Services\MLBBService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -108,5 +109,39 @@ class MlbbAvatarSyncTest extends TestCase
 
         $userRemote = new User(['name' => 'Juan', 'ml_avatar' => 'https://cdn.example.com/pic.jpg']);
         $this->assertSame('https://cdn.example.com/pic.jpg', $userRemote->resolvedAvatarUrl());
+    }
+
+    public function test_student_portal_serves_live_announcements_and_main_hero(): void
+    {
+        $user = User::factory()->create([
+            'user_type' => 'Student',
+            'status' => 'active',
+            'ml_rank' => 'Mythical Honor',
+            'ml_rank_level' => 130,
+            'mainHero' => 'Fanny',
+        ]);
+
+        News::create([
+            'news_canonical' => 'golden-month-2026',
+            'news_state' => 'Highlight',
+            'news_title' => 'Golden Month 2026 Live',
+            'news_subtitle' => 'Official nationwide campus update.',
+            'news_published' => now(),
+            'news_writer' => 'MSL Editorial',
+            'news_img1' => 'golden.jpg',
+            'news_content' => '<p>Full update</p>',
+        ]);
+
+        $this->actingAs($user)
+            ->get('/StudentPortal')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('StudentProfile/Index')
+                ->where('profile.playerInformation.mainHero', 'Fanny')
+                ->where('profile.playerInformation.rank', 'Mythical Honor')
+                ->has('announcements', 1)
+                ->where('announcements.0.headline', 'Golden Month 2026 Live')
+                ->where('announcements.0.href', '/News/golden-month-2026')
+            );
     }
 }

@@ -1,7 +1,8 @@
 import MainLayout from '@/Layouts/MainLayout';
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import {
+    ArrowUpRight,
     Award,
     CheckCircle2,
     ChevronDown,
@@ -14,6 +15,7 @@ import {
     MoreHorizontal,
     PencilLine,
     RefreshCw,
+    Shield,
     Trophy,
     Venus,
 } from 'lucide-react';
@@ -140,14 +142,116 @@ function StatBlock({ title, value, icon }) {
     );
 }
 
+const RANK_TIERS = [
+    { match: 'immortal', label: 'Mythical Immortal', gradient: 'from-rose-600/35 via-amber-500/25 to-[#121216]', border: 'border-rose-400/50', accent: 'text-rose-300', badge: 'IMMORTAL' },
+    { match: 'glory', label: 'Mythical Glory', gradient: 'from-amber-500/35 via-rose-500/20 to-[#121216]', border: 'border-amber-400/50', accent: 'text-amber-300', badge: 'GLORY' },
+    { match: 'honor', label: 'Mythical Honor', gradient: 'from-violet-500/35 via-amber-500/20 to-[#121216]', border: 'border-violet-400/50', accent: 'text-violet-300', badge: 'HONOR' },
+    { match: 'mythic', label: 'Mythic', gradient: 'from-yellow-500/35 via-amber-700/20 to-[#121216]', border: 'border-brand-500/50', accent: 'text-brand-400', badge: 'MYTHIC' },
+    { match: 'legend', label: 'Legend', gradient: 'from-emerald-500/30 via-teal-700/20 to-[#121216]', border: 'border-emerald-400/45', accent: 'text-emerald-300', badge: 'LEGEND' },
+    { match: 'epic', label: 'Epic', gradient: 'from-cyan-500/30 via-teal-700/20 to-[#121216]', border: 'border-cyan-400/45', accent: 'text-cyan-300', badge: 'EPIC' },
+    { match: 'grandmaster', label: 'Grandmaster', gradient: 'from-sky-500/30 via-blue-700/20 to-[#121216]', border: 'border-sky-400/45', accent: 'text-sky-300', badge: 'GM' },
+    { match: 'master', label: 'Master', gradient: 'from-purple-500/30 via-indigo-700/20 to-[#121216]', border: 'border-purple-400/45', accent: 'text-purple-300', badge: 'MASTER' },
+    { match: 'elite', label: 'Elite', gradient: 'from-slate-400/25 via-zinc-700/20 to-[#121216]', border: 'border-slate-400/40', accent: 'text-slate-200', badge: 'ELITE' },
+    { match: 'warrior', label: 'Warrior', gradient: 'from-orange-600/25 via-amber-900/20 to-[#121216]', border: 'border-orange-400/40', accent: 'text-orange-300', badge: 'WARRIOR' },
+];
+
+function RankEmblemCard({ rank, rankLevel, className = '' }) {
+    const normalized = String(rank || '').toLowerCase();
+    const tier =
+        RANK_TIERS.find((t) => normalized.includes(t.match)) ?? {
+            label: rank && rank !== 'N/A' ? rank : 'Unranked',
+            gradient: 'from-zinc-700/30 via-zinc-900/40 to-[#121216]',
+            border: 'border-white/15',
+            accent: 'text-zinc-300',
+            badge: 'MLBB RANK',
+        };
+
+    return (
+        <div
+            className={`flex flex-col items-center justify-center rounded-2xl border bg-gradient-to-b px-3 py-4 text-center shadow-[0_2px_12px_rgba(0,0,0,0.35)] ${tier.gradient} ${tier.border} ${className}`}
+        >
+            <div className={`mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border bg-black/45 ${tier.border} ${tier.accent}`}>
+                <Trophy className="h-6 w-6" />
+            </div>
+            <span className={`text-[10px] font-extrabold uppercase tracking-widest ${tier.accent}`}>
+                {tier.badge}
+            </span>
+            <p className="mt-1 text-xs font-bold leading-tight text-white sm:text-sm">
+                {rank && rank !== 'N/A' ? rank : tier.label}
+            </p>
+            {rankLevel ? (
+                <span className="mt-1 rounded-full bg-black/40 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                    Tier {rankLevel}
+                </span>
+            ) : null}
+        </div>
+    );
+}
+
+function MlbbStatsComingSoonCard({ mainHero, role, onSyncClick }) {
+    return (
+        <SurfaceCard className="rounded-xl p-5 backdrop-blur-md lg:rounded-3xl lg:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <div className="text-lg font-black leading-5 text-brand-400 lg:text-2xl lg:leading-6">
+                        MLBB Career &amp; Hero Stats
+                    </div>
+                    <p className="mt-1 text-xs text-gray-400">
+                        Live career matches, win rate, and hero analytics will appear once Moonton Partner Stats API is enabled.
+                    </p>
+                </div>
+                <span className="inline-flex items-center gap-1 rounded-full border border-brand-500/35 bg-brand-500/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-brand-400">
+                    <Shield className="h-3.5 w-3.5" />
+                    Coming Soon
+                </span>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl border border-white/10 bg-[#111111] px-3.5 py-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
+                        Main Hero
+                    </div>
+                    <div className="mt-1 truncate text-sm font-bold text-white lg:text-base">
+                        {mainHero || 'Not set'}
+                    </div>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-[#111111] px-3.5 py-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-brand-500">
+                        Primary Role
+                    </div>
+                    <div className="mt-1 truncate text-sm font-bold text-white lg:text-base">
+                        {role && role !== 'N/A' ? role : 'Not set'}
+                    </div>
+                </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-3 text-xs text-gray-400">
+                <span>
+                    Want to refresh your live <strong className="text-white">MLBB Avatar, IGN, Level, and Rank</strong>?
+                </span>
+                <button
+                    type="button"
+                    onClick={onSyncClick}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-brand-400"
+                >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Sync MLBB Now
+                </button>
+            </div>
+        </SurfaceCard>
+    );
+}
+
 function AnnouncementCard({ item, index, onReact, burst }) {
+    const [imgFailed, setImgFailed] = useState(false);
+
     return (
         <div>
             <div className="rounded-2xl bg-[#1a1a1a] p-4 shadow-[0_4px_8px_rgba(0,0,0,0.04)]">
                 <div className="mb-3 flex items-start justify-between gap-4">
                     <div className="flex items-start gap-2">
                         <img
-                            src={item.icon}
+                            src={item.icon || '/msl%20campus%20icon%20image.png'}
                             alt=""
                             className="h-10 w-10 rounded-full object-cover object-center"
                         />
@@ -160,60 +264,79 @@ function AnnouncementCard({ item, index, onReact, burst }) {
                             </div>
                         </div>
                     </div>
-                    <button
-                        type="button"
-                        className="rounded-lg px-2 py-2 text-gray-300 hover:bg-white/5"
-                        aria-label={`More options for announcement ${index + 1}`}
-                    >
-                        <MoreHorizontal className="h-5 w-5" />
-                    </button>
+                    {item.category ? (
+                        <span className="rounded-full border border-brand-500/30 bg-brand-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-400">
+                            {item.category}
+                        </span>
+                    ) : null}
                 </div>
+
+                {item.headline ? (
+                    <h3 className="mb-1.5 text-base font-bold leading-snug text-white">
+                        {item.headline}
+                    </h3>
+                ) : null}
 
                 <div className="mb-4 text-sm font-normal leading-5 text-gray-300">
                     {item.body}
                 </div>
 
-                <div className="relative overflow-hidden rounded-2xl bg-black/20">
-                    <img
-                        src={item.image}
-                        alt=""
-                        className="h-auto w-full rounded-2xl object-center"
-                    />
-
-                    {burst?.map((emote) => (
+                {item.image && !imgFailed ? (
+                    <div className="relative overflow-hidden rounded-2xl bg-black/20">
                         <img
-                            key={emote.id}
-                            src={emote.icon}
-                            alt=""
-                            className="pointer-events-none absolute h-12 w-12 object-contain opacity-0"
-                            style={{
-                                left: `${emote.x}%`,
-                                top: `${emote.y}%`,
-                                animation: `reaction-burst 2s ease-out forwards`,
-                                animationDelay: `${emote.delay}ms`,
-                                transform: `translate(-50%, -50%) scale(${emote.scale}) rotate(${emote.rotate}deg)`,
-                            }}
+                            src={item.image}
+                            alt={item.headline || item.title}
+                            onError={() => setImgFailed(true)}
+                            className="max-h-72 w-full rounded-2xl object-cover object-center"
                         />
-                    ))}
-                </div>
 
-                <div className="mt-3 inline-flex flex-wrap items-start gap-3">
-                    {item.reactions.map((reaction) => (
-                        <button
-                            key={reaction.id}
-                            type="button"
-                            className="inline-flex min-w-[50px] items-center justify-center gap-1 rounded-[10px] p-1.5 text-[10px] font-bold text-gray-300 transition hover:bg-white/5 active:scale-95 sm:min-w-[74px] sm:gap-1.5 sm:rounded-[20px] sm:p-2.5 sm:text-xs"
-                            aria-label={`${reaction.label} reaction`}
-                            onClick={() => onReact(item.id, reaction.id)}
-                        >
+                        {burst?.map((emote) => (
                             <img
-                                src={reaction.icon}
+                                key={emote.id}
+                                src={emote.icon}
                                 alt=""
-                            className="h-7 w-7 object-contain sm:h-10 sm:w-10"
-                        />
-                            <span>{reaction.count}</span>
-                        </button>
-                    ))}
+                                className="pointer-events-none absolute h-12 w-12 object-contain opacity-0"
+                                style={{
+                                    left: `${emote.x}%`,
+                                    top: `${emote.y}%`,
+                                    animation: `reaction-burst 2s ease-out forwards`,
+                                    animationDelay: `${emote.delay}ms`,
+                                    transform: `translate(-50%, -50%) scale(${emote.scale}) rotate(${emote.rotate}deg)`,
+                                }}
+                            />
+                        ))}
+                    </div>
+                ) : null}
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="inline-flex flex-wrap items-start gap-2">
+                        {(item.reactions ?? []).map((reaction) => (
+                            <button
+                                key={reaction.id}
+                                type="button"
+                                className="inline-flex min-w-[50px] items-center justify-center gap-1 rounded-[10px] p-1.5 text-[10px] font-bold text-gray-300 transition hover:bg-white/5 active:scale-95 sm:min-w-[68px] sm:gap-1.5 sm:rounded-[20px] sm:p-2 sm:text-xs"
+                                aria-label={`${reaction.label} reaction`}
+                                onClick={() => onReact(item.id, reaction.id)}
+                            >
+                                <img
+                                    src={reaction.icon}
+                                    alt=""
+                                    className="h-6 w-6 object-contain sm:h-8 sm:w-8"
+                                />
+                                <span>{reaction.count}</span>
+                            </button>
+                        ))}
+                    </div>
+
+                    {item.href ? (
+                        <Link
+                            href={item.href}
+                            className="inline-flex items-center gap-1 rounded-lg border border-brand-500/35 bg-brand-500/10 px-3 py-1.5 text-xs font-bold text-brand-400 transition hover:bg-brand-500/20"
+                        >
+                            Read Article
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
+                    ) : null}
                 </div>
             </div>
         </div>
@@ -256,7 +379,13 @@ export default function Index(props) {
             ...serverProfile.playerInformation,
         },
     }));
-    const [announcementItems, setAnnouncementItems] = useState(() => loadSavedAnnouncementItems(announcements));
+    const initialAnnouncements =
+        Array.isArray(props.announcements) && props.announcements.length > 0
+            ? props.announcements
+            : announcements;
+    const [announcementItems, setAnnouncementItems] = useState(() =>
+        loadSavedAnnouncementItems(initialAnnouncements),
+    );
     const [reactionBursts, setReactionBursts] = useState({});
     const [activeMobileTab, setActiveMobileTab] = useState('about');
     const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
@@ -573,85 +702,19 @@ export default function Index(props) {
                                         ))}
                                     </div>
 
-                                    <img
-                                        src={profile.playerInformation.rankImage}
-                                        alt="Ranked Image"
-                                        className="h-40 w-36 shrink-0 rounded-2xl object-cover object-center shadow-[0_2px_4px_rgba(16,24,40,0.05)]"
+                                    <RankEmblemCard
+                                        rank={profile.playerInformation.rank}
+                                        rankLevel={profile.playerInformation.rankLevel}
+                                        className="h-36 w-32 shrink-0"
                                     />
                                 </div>
                             </SurfaceCard>
 
-                            <SurfaceCard className="rounded-xl p-4 backdrop-blur-md">
-                                <div className="grid grid-cols-[minmax(0,42%)_minmax(0,58%)] gap-2.5">
-                                    <div className="flex flex-col items-center gap-3.5 text-center">
-                                        <div>
-                                            <div className="text-lg font-bold leading-4 text-brand-400">
-                                                Most Used Hero
-                                            </div>
-                                            <button
-                                                type="button"
-                                                className="mt-1 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[8px] font-normal leading-3 text-gray-300 transition hover:bg-white/5"
-                                                aria-label="Select season"
-                                            >
-                                                {seasonWithCurrent(profile.mostUsedHero.seasonLabel)}
-                                                <ChevronDown className="h-2.5 w-2.5" />
-                                            </button>
-                                        </div>
-
-                                        <div className="flex flex-col items-center gap-2">
-                                            <img
-                                                src={profile.mostUsedHero.image}
-                                                alt=""
-                                                className="h-24 w-24 rounded-2xl border-2 border-brand-700 object-cover object-center"
-                                            />
-                                            <div className="text-lg font-bold leading-4 text-brand-400">
-                                                {profile.mostUsedHero.name}
-                                            </div>
-                                        </div>
-
-                                        <div className="grid w-full grid-cols-2 gap-1.5">
-                                            {[
-                                                ['MATCHES', profile.mostUsedHero.stats.matches],
-                                                ['WIN RATE', profile.mostUsedHero.stats.winRate],
-                                            ].map(([label, value]) => (
-                                                <div key={label} className="rounded-lg border border-white/5 bg-[#111111] px-2 py-2 shadow-[0_1px_6px_rgba(242,194,26,0.1)]">
-                                                    <div className="text-left text-[9px] font-bold leading-4 text-brand-500">
-                                                        {label}
-                                                    </div>
-                                                    <div className="text-left text-[9px] font-semibold leading-4 text-white">
-                                                        {value}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    <div className="flex flex-col justify-between gap-1.5">
-                                        {profile.heroList.slice(0, 4).map((hero) => (
-                                            <HeroRow
-                                                key={hero.id}
-                                                rank={hero.id}
-                                                image={hero.image}
-                                                name={hero.name}
-                                                matches={hero.matches}
-                                                wr={hero.wr}
-                                            />
-                                        ))}
-                                    </div>
-                                </div>
-                            </SurfaceCard>
-
-                            <div className="grid grid-cols-3 gap-1.5">
-                                {profile.stats.slice(0, 3).map((stat) => (
-                                    <StatBlock key={stat.title} title={stat.title} value={stat.value} icon={stat.icon} />
-                                ))}
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-1.5">
-                                {profile.stats.slice(3, 5).map((stat) => (
-                                    <StatBlock key={stat.title} title={stat.title} value={stat.value} icon={stat.icon} />
-                                ))}
-                            </div>
+                            <MlbbStatsComingSoonCard
+                                mainHero={profile.playerInformation.mainHero}
+                                role={profile.playerInformation.role}
+                                onSyncClick={() => setIsSyncMlbbOpen(true)}
+                            />
 
                             <SurfaceCard className="rounded-md p-2.5 backdrop-blur-md">
                                 <div className="text-xs font-semibold leading-4 text-gray-100">
@@ -792,91 +855,19 @@ export default function Index(props) {
                                     </div>
                                 </div>
 
-                                <div className="h-[calc(100%-8px)] w-40 overflow-hidden rounded-3xl shadow-[0_2px_4px_rgba(16,24,40,0.05)]">
-                                    <img
-                                        src={profile.playerInformation.rankImage}
-                                        alt="Ranked Image"
-                                        className="h-full w-full object-cover object-center"
-                                    />
-                                </div>
+                                <RankEmblemCard
+                                    rank={profile.playerInformation.rank}
+                                    rankLevel={profile.playerInformation.rankLevel}
+                                    className="min-h-[172px] w-40 shrink-0 rounded-3xl"
+                                />
                             </div>
                         </SurfaceCard>
 
-                        <SurfaceCard className="p-6 backdrop-blur-md">
-                            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-stretch">
-                                <div className="flex h-full flex-col items-center text-center">
-                                    <div className="text-2xl font-black leading-6 text-brand-400">
-                                        Most Used Hero
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="mt-1 inline-flex items-center gap-1 rounded-md px-3 py-0.5 text-xs font-normal leading-4 text-gray-300 transition hover:bg-white/5"
-                                        aria-label="Select season"
-                                    >
-                                        {seasonWithCurrent(profile.mostUsedHero.seasonLabel)}
-                                        <ChevronDown className="h-3.5 w-3.5" />
-                                    </button>
-
-                                    <div className="flex flex-1 flex-col items-center justify-center gap-4 py-4">
-                                        <div className="relative h-36 w-36">
-                                            <div className="absolute inset-0 rounded-3xl border-[3px] border-brand-700 bg-[radial-gradient(circle_at_50%_30%,rgba(190,205,255,0.96),rgba(79,99,219,0.9)_38%,rgba(17,24,39,0.98)_88%)] shadow-[0_2px_4px_rgba(16,24,40,0.05)]" />
-                                            <img
-                                                src={profile.mostUsedHero.image}
-                                                alt=""
-                                                className="absolute inset-0 h-full w-full rounded-3xl object-cover object-center scale-110"
-                                            />
-                                        </div>
-                                        <div className="text-2xl font-black leading-6 text-brand-400">
-                                            {profile.mostUsedHero.name}
-                                        </div>
-                                    </div>
-
-                                    <div className="mt-auto grid w-full grid-cols-2 gap-2.5 pt-4">
-                                        <div className="rounded-xl border border-white/5 bg-[#111111] px-3 py-3 shadow-[0_2px_10px_rgba(242,194,26,0.1)]">
-                                            <div className="text-sm font-bold leading-5 text-brand-500">
-                                                MATCHES
-                                            </div>
-                                            <div className="mt-1 text-sm font-semibold leading-5 text-white">
-                                                {profile.mostUsedHero.stats.matches}
-                                            </div>
-                                        </div>
-                                        <div className="rounded-xl border border-white/5 bg-[#111111] px-3 py-3 shadow-[0_2px_10px_rgba(242,194,26,0.1)]">
-                                            <div className="text-sm font-bold leading-5 text-brand-500">
-                                                WIN RATE
-                                            </div>
-                                            <div className="mt-1 text-sm font-semibold leading-5 text-white">
-                                                {profile.mostUsedHero.stats.winRate}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-col gap-2.5">
-                                    {profile.heroList.map((hero) => (
-                                        <HeroRow
-                                            key={hero.id}
-                                            rank={hero.id}
-                                            image={hero.image}
-                                            name={hero.name}
-                                            matches={hero.matches}
-                                            wr={hero.wr}
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-                        </SurfaceCard>
-
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                            {profile.stats.slice(0, 3).map((stat) => (
-                                <StatBlock key={stat.title} title={stat.title} value={stat.value} icon={stat.icon} />
-                            ))}
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            {profile.stats.slice(3, 5).map((stat) => (
-                                <StatBlock key={stat.title} title={stat.title} value={stat.value} icon={stat.icon} />
-                            ))}
-                        </div>
+                        <MlbbStatsComingSoonCard
+                            mainHero={profile.playerInformation.mainHero}
+                            role={profile.playerInformation.role}
+                            onSyncClick={() => setIsSyncMlbbOpen(true)}
+                        />
                     </div>
 
                     <SurfaceCard className="p-6 backdrop-blur-md">
