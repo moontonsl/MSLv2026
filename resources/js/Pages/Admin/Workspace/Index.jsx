@@ -488,24 +488,6 @@ export default function WorkspaceIndex({
                                                         No Team Leader Assigned
                                                     </span>
                                                 )}
-
-                                                {ws.my_team_role &&
-                                                ![
-                                                    'team leader',
-                                                    'super admin',
-                                                    'super_admin',
-                                                    'core admin',
-                                                ].includes(
-                                                    String(
-                                                        ws.my_team_role,
-                                                    ).toLowerCase(),
-                                                ) ? (
-                                                    <span
-                                                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getTitleBadgeClass(ws.my_team_role, ws.titles)}`}
-                                                    >
-                                                        {ws.my_team_role}
-                                                    </span>
-                                                ) : null}
                                             </div>
 
                                             {ws.description ? (
@@ -514,19 +496,28 @@ export default function WorkspaceIndex({
                                                 </p>
                                             ) : null}
 
-                                            {(ws.titles ?? []).length > 0 ? (
-                                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                                                        Job Descriptions:
+                                            {!isSuperAdmin &&
+                                            !ws.can_manage_members &&
+                                            ws.my_team_role &&
+                                            ![
+                                                'team leader',
+                                                'super admin',
+                                                'super_admin',
+                                                'core admin',
+                                            ].includes(
+                                                String(
+                                                    ws.my_team_role,
+                                                ).toLowerCase(),
+                                            ) ? (
+                                                <div className="mt-2 flex items-center gap-1.5">
+                                                    <span className="text-[11px] font-medium text-zinc-400">
+                                                        Your Role:
                                                     </span>
-                                                    {ws.titles.map((t) => (
-                                                        <span
-                                                            key={t.id}
-                                                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getTitleBadgeClass(t.name, ws.titles)}`}
-                                                        >
-                                                            {t.name}
-                                                        </span>
-                                                    ))}
+                                                    <span
+                                                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getTitleBadgeClass(ws.my_team_role, ws.titles)}`}
+                                                    >
+                                                        {ws.my_team_role}
+                                                    </span>
                                                 </div>
                                             ) : null}
                                         </div>
