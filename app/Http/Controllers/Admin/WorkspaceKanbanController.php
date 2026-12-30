@@ -272,9 +272,28 @@ class WorkspaceKanbanController extends Controller
     {
         $ids = collect(is_array($card->assignee_ids) ? $card->assignee_ids : [])
             ->map(fn ($id) => (int) $id)
+            ->filter()
             ->all();
 
         return in_array((int) $user->id, $ids, true);
+    }
+
+    /**
+     * Regular members can only access unassigned (open) tasks or tasks assigned to them.
+     * Super Admins and Team Leaders can access all tasks.
+     */
+    private function canMemberAccessCard(AdminUser $admin, WorkspaceBoard $board, WorkspaceCard $card): bool
+    {
+        if (! $board->isRegularMember($admin)) {
+            return true;
+        }
+
+        $ids = array_values(array_filter(array_map(
+            'intval',
+            is_array($card->assignee_ids) ? $card->assignee_ids : []
+        )));
+
+        return empty($ids) || in_array((int) $admin->id, $ids, true);
     }
 
     private function cardHasStartedProgress(WorkspaceCard $card): bool
@@ -616,6 +635,7 @@ class WorkspaceKanbanController extends Controller
         $admin = $this->authorizeBoardEdit($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
         abort_unless(($card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED) === WorkspaceCard::APPROVAL_APPROVED, 422, 'This task is still awaiting approval.');
+        abort_unless($this->canMemberAccessCard($admin, $board, $card), 403, 'This task is assigned to another team member.');
 
         $currentList = $card->list;
         abort_unless($currentList && $this->isTaskOrRevisionList($currentList), 422, 'Only tasks in "Task" or "Backlog / Revision" can be grabbed.');
@@ -722,6 +742,7 @@ class WorkspaceKanbanController extends Controller
         $admin = $this->authorizeBoardEdit($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
         abort_unless(($card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED) === WorkspaceCard::APPROVAL_APPROVED, 422, 'This task is still awaiting approval.');
+        abort_unless($this->canMemberAccessCard($admin, $board, $card), 403, 'This task is assigned to another team member.');
 
         if ($board->isRegularMember($admin) && ! $this->isAssignedToCard($admin, $card)) {
             abort(403, 'Only assigned members can submit this task for checking.');
@@ -919,6 +940,7 @@ class WorkspaceKanbanController extends Controller
         $admin = $this->authorizeBoardEdit($request, $workspace, $board);
         abort_unless($card->board_id === $board->id, 404);
         abort_unless(($card->approval_status ?: WorkspaceCard::APPROVAL_APPROVED) === WorkspaceCard::APPROVAL_APPROVED, 422, 'Pending tasks must be approved first.');
+        abort_unless($this->canMemberAccessCard($admin, $board, $card), 403, 'This task is assigned to another team member.');
 
         $validated = $request->validate([
             'target_list_id' => ['required', 'integer', 'exists:workspace_lists,id'],
@@ -1126,6 +1148,7 @@ class WorkspaceKanbanController extends Controller
         abort_unless($board->workspace_id === $workspace->id && $card->board_id === $board->id, 404);
         $admin = WorkspaceActorResolver::resolve($request);
         abort_unless($admin !== null && ($board->canManageTasks($admin) || $board->canEdit($admin)), 403);
+        abort_unless($this->canMemberAccessCard($admin, $board, $card), 403, 'This task is assigned to another team member.');
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:3000'],

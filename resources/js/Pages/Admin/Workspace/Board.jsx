@@ -1322,7 +1322,7 @@ export default function WorkspaceBoard({
                                                         ) : null}
                                                     </div>
 
-                                                    {/* Multiple Assignees */}
+                                                    {/* Multiple Assignees or Open Pool Badge */}
                                                     {(card.assignee_ids ?? [])
                                                         .length > 0 ? (
                                                         <div className="flex -space-x-1.5">
@@ -1360,6 +1360,10 @@ export default function WorkspaceBoard({
                                                                 </span>
                                                             ) : null}
                                                         </div>
+                                                    ) : listStage === 'task' ? (
+                                                        <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-emerald-300">
+                                                            Open
+                                                        </span>
                                                     ) : null}
                                                 </div>
 

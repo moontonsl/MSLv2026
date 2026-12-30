@@ -1018,4 +1018,114 @@ class WorkspaceTest extends TestCase
         $this->assertCount(1, $submitRes->json('card.submission_attachments'));
         $this->assertSame('Completed both desktop and mobile layouts.', $submitRes->json('card.submission_notes'));
     }
+
+    public function test_members_only_see_assigned_and_unassigned_tasks_while_leaders_and_admins_see_all(): void
+    {
+        $superAdmin = $this->createAdmin('Super Admin', 'super.vis@msl.test', 'Super Admin');
+        $teamLeader = $this->createAdmin('Leader Vis', 'leader.vis@msl.test', 'Staff', ['access_workspace']);
+        $memberA = $this->createAdmin('Member A', 'member.a@msl.test', 'Staff', ['access_workspace']);
+        $memberB = $this->createAdmin('Member B', 'member.b@msl.test', 'Staff', ['access_workspace']);
+
+        $this->actingAs($superAdmin, 'admin')->post('/admin/workspaces', [
+            'name' => 'Web Dev',
+            'team_leader_admin_user_id' => $teamLeader->id,
+        ])->assertRedirect();
+
+        $workspace = Workspace::firstOrFail();
+
+        $this->actingAs($teamLeader, 'admin')->post("/admin/workspaces/{$workspace->id}/members", [
+            'admin_user_id' => $memberA->id,
+            'access_role' => 'member',
+            'team_role' => 'Frontend Dev',
+        ])->assertRedirect();
+
+        $this->actingAs($teamLeader, 'admin')->post("/admin/workspaces/{$workspace->id}/members", [
+            'admin_user_id' => $memberB->id,
+            'access_role' => 'member',
+            'team_role' => 'Backend Dev',
+        ])->assertRedirect();
+
+        $this->actingAs($superAdmin, 'admin')->post("/admin/workspaces/{$workspace->id}/boards", [
+            'title' => 'Visibility Board',
+            'visibility' => 'workspace',
+            'seed_default_lists' => true,
+        ])->assertRedirect();
+
+        $board = WorkspaceBoard::firstOrFail();
+        $taskList = $board->lists()->where('title', 'Task')->firstOrFail();
+        $inProgress = $board->lists()->where('title', 'In Progress')->firstOrFail();
+
+        // Create 1 task assigned exclusively to Member A, and 1 unassigned (open) task
+        $assignedRes = $this->actingAs($teamLeader, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$taskList->id}/cards", [
+                'title' => 'Member A Exclusive Task',
+                'priority' => 'high',
+                'assignee_ids' => [$memberA->id],
+            ])
+            ->assertStatus(201);
+        $assignedCardId = $assignedRes->json('card.id');
+
+        $openRes = $this->actingAs($teamLeader, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$taskList->id}/cards", [
+                'title' => 'Open Pool Task',
+                'priority' => 'medium',
+                'assignee_ids' => [],
+            ])
+            ->assertStatus(201);
+        $openCardId = $openRes->json('card.id');
+
+        $extractCardIds = function ($response): array {
+            $lists = $response->viewData('page')['props']['lists'] ?? [];
+
+            return collect($lists)->flatMap(fn ($l) => collect($l['cards'] ?? [])->pluck('id'))->all();
+        };
+
+        // Super Admin and Team Leader see BOTH tasks
+        $superIds = $extractCardIds($this->actingAs($superAdmin, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
+        $leaderIds = $extractCardIds($this->actingAs($teamLeader, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
+        $this->assertEqualsCanonicalizing([$assignedCardId, $openCardId], $superIds);
+        $this->assertEqualsCanonicalizing([$assignedCardId, $openCardId], $leaderIds);
+
+        // Member A sees BOTH (their assigned task + the open unassigned task)
+        $memberAIds = $extractCardIds($this->actingAs($memberA, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
+        $this->assertEqualsCanonicalizing([$assignedCardId, $openCardId], $memberAIds);
+
+        // Member B ONLY sees the open unassigned task (cannot see Member A's assigned task)
+        $memberBIds = $extractCardIds($this->actingAs($memberB, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
+        $this->assertSame([$openCardId], $memberBIds);
+
+        // Member B is forbidden from grabbing, moving, or commenting on Member A's task
+        $this->actingAs($memberB, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$assignedCardId}/grab")
+            ->assertForbidden();
+
+        $this->actingAs($memberB, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$assignedCardId}/move", [
+                'target_list_id' => $inProgress->id,
+                'position' => 0,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($memberB, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$assignedCardId}/comments", [
+                'body' => 'Should not be allowed',
+            ])
+            ->assertForbidden();
+
+        // When Member A grabs the open task, it disappears from Member B's board
+        $this->actingAs($memberA, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$openCardId}/grab")
+            ->assertOk();
+
+        $memberBAfterGrab = $extractCardIds($this->actingAs($memberB, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
+        $this->assertSame([], $memberBAfterGrab);
+
+        // When Member A returns the unstarted task, it becomes unassigned again and reappears for Member B
+        $this->actingAs($memberA, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/cards/{$openCardId}/release")
+            ->assertOk();
+
+        $memberBAfterRelease = $extractCardIds($this->actingAs($memberB, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
+        $this->assertSame([$openCardId], $memberBAfterRelease);
+    }
 }

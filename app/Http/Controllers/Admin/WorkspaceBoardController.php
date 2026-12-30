@@ -78,6 +78,7 @@ class WorkspaceBoardController extends Controller
         }
 
         $canApproveProposals = $board->canApproveTaskProposals($admin);
+        $isRegularMember = $board->isRegularMember($admin);
 
         $formatCard = static fn (WorkspaceCard $card): array => [
             'id' => $card->id,
@@ -123,7 +124,7 @@ class WorkspaceBoardController extends Controller
 
         $pendingTasks = collect();
 
-        $lists = $board->lists->map(function (WorkspaceList $list) use ($formatCard, $canApproveProposals, $admin, &$pendingTasks) {
+        $lists = $board->lists->map(function (WorkspaceList $list) use ($formatCard, $canApproveProposals, $isRegularMember, $admin, &$pendingTasks) {
             $approvedCards = [];
 
             foreach ($list->cards as $card) {
@@ -133,6 +134,17 @@ class WorkspaceBoardController extends Controller
                         $pendingTasks->push($formatCard($card));
                     }
                     continue;
+                }
+
+                // Regular members only see unassigned (open) tasks and tasks assigned to them.
+                if ($isRegularMember) {
+                    $assignees = array_values(array_filter(array_map(
+                        'intval',
+                        is_array($card->assignee_ids) ? $card->assignee_ids : []
+                    )));
+                    if (! empty($assignees) && ! in_array((int) $admin->id, $assignees, true)) {
+                        continue;
+                    }
                 }
 
                 $approvedCards[] = $formatCard($card);

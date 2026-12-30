@@ -237,23 +237,42 @@ class WorkspaceActorResolver
                     'is_team_leader' => (bool) $m->is_team_leader,
                     'team_role' => $m->is_team_leader ? Workspace::TEAM_LEADER_TITLE : $m->team_role,
                 ])->values(),
-                'boards' => $visibleBoards->map(fn (WorkspaceBoard $board) => [
-                    'id' => $board->id,
-                    'workspace_id' => $ws->id,
-                    'workspace_name' => $ws->name,
-                    'title' => $board->title,
-                    'description' => $board->description,
-                    'visibility' => $board->visibility,
-                    'cover_theme' => $board->cover_theme,
-                    'is_starred' => $board->is_starred,
-                    'cards_count' => $board->cards_count ?? 0,
-                    'access_role' => $board->effectiveAccessRole($actor),
-                    'can_edit' => $board->canEdit($actor),
-                    'can_manage' => $board->canManage($actor),
-                    'members_count' => $board->visibility === 'private'
-                        ? $board->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count()
-                        : $ws->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count(),
-                ])->values(),
+                'boards' => $visibleBoards->map(function (WorkspaceBoard $board) use ($ws, $actor) {
+                    $visibleCardsCount = $board->cards_count ?? 0;
+                    if ($board->isRegularMember($actor)) {
+                        $visibleCardsCount = $board->cards
+                            ->filter(function (WorkspaceCard $card) use ($actor) {
+                                if ($card->is_archived || ($card->approval_status && $card->approval_status !== WorkspaceCard::APPROVAL_APPROVED)) {
+                                    return false;
+                                }
+                                $assignees = array_values(array_filter(array_map(
+                                    'intval',
+                                    is_array($card->assignee_ids) ? $card->assignee_ids : []
+                                )));
+
+                                return empty($assignees) || in_array((int) $actor->id, $assignees, true);
+                            })
+                            ->count();
+                    }
+
+                    return [
+                        'id' => $board->id,
+                        'workspace_id' => $ws->id,
+                        'workspace_name' => $ws->name,
+                        'title' => $board->title,
+                        'description' => $board->description,
+                        'visibility' => $board->visibility,
+                        'cover_theme' => $board->cover_theme,
+                        'is_starred' => $board->is_starred,
+                        'cards_count' => $visibleCardsCount,
+                        'access_role' => $board->effectiveAccessRole($actor),
+                        'can_edit' => $board->canEdit($actor),
+                        'can_manage' => $board->canManage($actor),
+                        'members_count' => $board->visibility === 'private'
+                            ? $board->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count()
+                            : $ws->members->reject(fn ($m) => $m->adminUser?->isSuperAdmin())->count(),
+                    ];
+                })->values(),
             ];
         })->values();
 
