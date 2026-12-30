@@ -7,24 +7,29 @@ import {
     LABEL_COLOR_CLASSES,
     LABEL_PRESETS,
     PRIORITY_STYLES,
+    TITLE_COLOR_DOTS,
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import axios from 'axios';
-import toast from 'react-hot-toast';
 import {
     AlertTriangle,
     Calendar,
+    Check,
     CheckCircle2,
     CheckSquare,
     ExternalLink,
+    Eye,
     FileCheck2,
     FileText,
+    Flag,
     Hand,
     Link2,
+    Loader2,
     MessageSquare,
     Paperclip,
     Plus,
     RotateCcw,
     Save,
+    Search,
     Send,
     Square,
     Tag,
@@ -32,8 +37,63 @@ import {
     Undo2,
     Upload,
     Users,
+    X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+
+const STAGE_STYLES = {
+    task: {
+        label: 'Task',
+        dot: 'bg-[#FBBF24]',
+        topBar: 'from-transparent via-[#FBBF24]/70 to-transparent',
+        pill: 'border-[#FBBF24]/30 bg-[#FBBF24]/10 text-[#FBBF24]',
+    },
+    revision: {
+        label: 'Backlog / Revision',
+        dot: 'bg-rose-400',
+        topBar: 'from-transparent via-rose-400/70 to-transparent',
+        pill: 'border-rose-400/30 bg-rose-500/10 text-rose-300',
+    },
+    in_progress: {
+        label: 'In Progress',
+        dot: 'bg-sky-400',
+        topBar: 'from-transparent via-sky-400/70 to-transparent',
+        pill: 'border-sky-400/30 bg-sky-500/10 text-sky-300',
+    },
+    in_review: {
+        label: 'In Review',
+        dot: 'bg-violet-400',
+        topBar: 'from-transparent via-violet-400/70 to-transparent',
+        pill: 'border-violet-400/30 bg-violet-500/10 text-violet-300',
+    },
+    done: {
+        label: 'Done',
+        dot: 'bg-emerald-400',
+        topBar: 'from-transparent via-emerald-400/70 to-transparent',
+        pill: 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300',
+    },
+};
+
+const PRIORITY_DOT_CLASSES = {
+    low: 'bg-zinc-400',
+    medium: 'bg-sky-400',
+    high: 'bg-amber-400',
+    urgent: 'bg-rose-500',
+};
+
+const PRIORITY_ACTIVE_CLASSES = {
+    low: 'border-zinc-400/60 bg-zinc-500/15 text-zinc-100',
+    medium: 'border-sky-400/60 bg-sky-500/15 text-sky-200',
+    high: 'border-amber-400/60 bg-amber-500/15 text-amber-200',
+    urgent: 'border-rose-400/60 bg-rose-500/15 text-rose-200',
+};
+
+const DELIVERABLE_ICONS = {
+    link: Link2,
+    attachment: Paperclip,
+    notes: FileText,
+};
 
 function isImageAttachment(att) {
     return (
@@ -97,6 +157,8 @@ export default function CardDetailModal({
     const [revisionOpen, setRevisionOpen] = useState(false);
     const [revisionNote, setRevisionNote] = useState('');
     const [pendingDelete, setPendingDelete] = useState(null);
+    const [activeTab, setActiveTab] = useState('checklist');
+    const [memberSearch, setMemberSearch] = useState('');
 
     useEffect(() => {
         if (!card) return;
@@ -132,7 +194,43 @@ export default function CardDetailModal({
         setRevisionOpen(false);
         setRevisionNote('');
         setPendingDelete(null);
+        setActiveTab('checklist');
+        setMemberSearch('');
     }, [card]);
+
+    const assignableMembers = useMemo(
+        () =>
+            members.filter(
+                (m) =>
+                    !m.is_super_admin &&
+                    ![
+                        'super admin',
+                        'super_admin',
+                        'core admin',
+                        'core_admin',
+                    ].includes(String(m.team_role || '').toLowerCase()),
+            ),
+        [members],
+    );
+
+    const filteredMembers = useMemo(() => {
+        const baseList = canModifyTask
+            ? assignableMembers
+            : assignableMembers.filter((m) =>
+                  assigneeIds.includes(m.admin_user_id),
+              );
+        const q = memberSearch.trim().toLowerCase();
+        if (!q) return baseList;
+        return baseList.filter(
+            (m) =>
+                String(m.name || '')
+                    .toLowerCase()
+                    .includes(q) ||
+                String(m.team_role || '')
+                    .toLowerCase()
+                    .includes(q),
+        );
+    }, [assignableMembers, assigneeIds, canModifyTask, memberSearch]);
 
     if (!card) return null;
 
@@ -169,7 +267,8 @@ export default function CardDetailModal({
                 reference_links: nextRefLinks,
                 reference_attachments: referenceAttachments,
                 required_deliverables: requiredDeliverables,
-                deliverable_instructions: deliverableInstructions.trim() || null,
+                deliverable_instructions:
+                    deliverableInstructions.trim() || null,
             });
             onCardUpdated?.(data.card);
             toast.success('Task updated successfully.');
@@ -330,7 +429,9 @@ export default function CardDetailModal({
             toast.success('Task moved to In Progress.');
             onClose();
         } catch (err) {
-            setActionError(err?.response?.data?.message || 'Failed to grab task.');
+            setActionError(
+                err?.response?.data?.message || 'Failed to grab task.',
+            );
         } finally {
             setActionBusy(false);
         }
@@ -362,7 +463,8 @@ export default function CardDetailModal({
         try {
             const { data } = await axios.post(`${baseUrl}/review`, {
                 decision,
-                revision_note: decision === 'revision' ? revisionNote.trim() : null,
+                revision_note:
+                    decision === 'revision' ? revisionNote.trim() : null,
             });
             onCardMoved?.(data.card);
             toast.success(
@@ -376,19 +478,13 @@ export default function CardDetailModal({
         }
     };
 
-    const assignableMembers = members.filter(
-        (m) =>
-            !m.is_super_admin &&
-            !['super admin', 'super_admin', 'core admin', 'core_admin'].includes(
-                String(m.team_role || '').toLowerCase(),
-            ),
-    );
-
+    const stageStyle = STAGE_STYLES[listStage] ?? STAGE_STYLES.task;
     const completedChecks = checklists.filter((c) => c.is_completed).length;
     const checkProgress =
         checklists.length > 0
             ? Math.round((completedChecks / checklists.length) * 100)
             : 0;
+    const referencesCount = referenceLinks.length + referenceAttachments.length;
 
     const submissionLinks = Array.isArray(card.submission_links)
         ? card.submission_links
@@ -414,812 +510,1084 @@ export default function CardDetailModal({
         isAssignedToMe &&
         !hasStartedProgress;
     const showLeaderReview = canReviewTasks && listStage === 'in_review';
+    const showProofTab =
+        canModifyTask ||
+        requiredDeliverables.length > 0 ||
+        Boolean(deliverableInstructions);
+
+    const tabs = [
+        {
+            id: 'checklist',
+            label: 'Checklist',
+            icon: CheckSquare,
+            badge:
+                checklists.length > 0
+                    ? `${completedChecks}/${checklists.length}`
+                    : null,
+            activeClass: 'border-[#FBBF24]/45 bg-[#FBBF24]/12 text-[#FBBF24]',
+            badgeClass:
+                checklists.length > 0 && completedChecks === checklists.length
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-[#FBBF24]/20 text-[#FBBF24]',
+        },
+        ...(canModifyTask || referencesCount > 0
+            ? [
+                  {
+                      id: 'references',
+                      label: 'References',
+                      icon: Paperclip,
+                      badge: referencesCount > 0 ? `${referencesCount}` : null,
+                      activeClass:
+                          'border-sky-400/45 bg-sky-500/12 text-sky-300',
+                      badgeClass: 'bg-sky-500/20 text-sky-300',
+                  },
+              ]
+            : []),
+        ...(showProofTab
+            ? [
+                  {
+                      id: 'proof',
+                      label: 'Required Proof',
+                      icon: FileCheck2,
+                      badge:
+                          requiredDeliverables.length > 0
+                              ? `${requiredDeliverables.length}`
+                              : null,
+                      activeClass:
+                          'border-amber-400/45 bg-amber-500/12 text-amber-300',
+                      badgeClass: 'bg-amber-500/20 text-amber-300',
+                  },
+              ]
+            : []),
+        {
+            id: 'comments',
+            label: 'Comments',
+            icon: MessageSquare,
+            badge: comments.length > 0 ? `${comments.length}` : null,
+            activeClass: 'border-violet-400/45 bg-violet-500/12 text-violet-200',
+            badgeClass: 'bg-violet-500/20 text-violet-200',
+        },
+    ];
+
+    const currentPriorityInfo =
+        PRIORITY_STYLES[priority] ?? PRIORITY_STYLES.medium;
 
     return (
         <BaseModal
             isOpen={isOpen}
             onClose={onClose}
-            title={
-                canModifyTask
-                    ? 'Edit Task Card'
-                    : isMember
-                      ? 'Task Details'
-                      : 'Task Details (View Only)'
-            }
-            maxWidth="max-w-3xl"
-            footer={
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        {canModifyTask ? (
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    setPendingDelete({
-                                        type: 'card',
-                                        message: `Delete task "${card.title}"? This action cannot be undone.`,
-                                    })
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
-                            >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Delete Task
-                            </button>
-                        ) : null}
-
-                        {showMemberGrab ? (
-                            <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={handleGrabTask}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 py-2 text-xs font-bold text-black hover:bg-[#FCD34D] disabled:opacity-50"
-                            >
-                                <Hand className="h-3.5 w-3.5" />
-                                {listStage === 'revision'
-                                    ? 'Resume Work (In Progress)'
-                                    : 'Grab Task → In Progress'}
-                            </button>
-                        ) : null}
-
-                        {showMemberRelease ? (
-                            <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={handleReleaseTask}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-500/40 bg-zinc-700/30 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-700/60 disabled:opacity-50"
-                            >
-                                <Undo2 className="h-3.5 w-3.5" />
-                                Return to Task
-                            </button>
-                        ) : null}
-
-                        {showMemberSubmit ? (
-                            <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={() => {
-                                    onClose();
-                                    onOpenSubmitModal?.(card);
-                                }}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-black hover:bg-emerald-400 disabled:opacity-50"
-                            >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Submit for Checking
-                            </button>
-                        ) : null}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="rounded-lg border border-white/10 bg-[#27272a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3f3f46]"
-                        >
-                            Close
-                        </button>
-                        {canModifyTask ? (
-                            <button
-                                type="button"
-                                onClick={handleSave}
-                                disabled={saving || !title.trim()}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 py-2 text-xs font-bold text-black hover:bg-[#FCD34D] disabled:opacity-50"
-                            >
-                                <Save className="h-3.5 w-3.5" />
-                                {saving ? 'Saving...' : 'Save Changes'}
-                            </button>
-                        ) : null}
-                    </div>
-                </div>
-            }
+            hideHeader
+            showCloseButton={false}
+            scrollable={false}
+            ariaLabel={canModifyTask ? 'Edit Task Card' : 'Task Details'}
+            maxWidth="max-w-4xl"
+            panelClassName="!rounded-2xl !border-white/10 !bg-[#0E0E12] shadow-[0_32px_100px_rgba(0,0,0,0.85)]"
+            bodyClassName="!p-0 flex flex-col min-h-0 overflow-hidden"
         >
-            <div className="space-y-4">
-                {actionError ? (
-                    <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
-                        {actionError}
-                    </div>
-                ) : null}
+            {/* Stage-Tinted Top Accent Line */}
+            <div
+                className={`h-[2px] w-full shrink-0 bg-gradient-to-r ${stageStyle.topBar}`}
+            />
 
-                {/* Revision Note Alert */}
-                {card.revision_note ? (
-                    <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                        <div>
-                            <p className="font-bold uppercase tracking-wider text-rose-300">
-                                Returned for Revision
-                            </p>
-                            <p className="mt-0.5 text-rose-100">
-                                {card.revision_note}
-                            </p>
-                        </div>
-                    </div>
-                ) : null}
-
-                {/* Team Leader Review Action Bar (In Review) */}
-                {showLeaderReview ? (
-                    <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-500/10 p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <p className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                                    Team Leader Review Required
-                                </p>
-                                <p className="text-[11px] text-zinc-300">
-                                    Check the submitted output below, then
-                                    approve to mark Done or return to Backlog /
-                                    Revision.
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    disabled={actionBusy}
-                                    onClick={() =>
-                                        setRevisionOpen((prev) => !prev)
-                                    }
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
-                                >
-                                    <RotateCcw className="h-3.5 w-3.5" />
-                                    Return to Backlog / Revision
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={actionBusy}
-                                    onClick={() =>
-                                        handleReviewDecision('approve')
-                                    }
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 disabled:opacity-50"
-                                >
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                    Approve &amp; Mark Done
-                                </button>
-                            </div>
-                        </div>
-
-                        {revisionOpen ? (
-                            <div className="flex flex-col gap-2 border-t border-white/10 pt-3 sm:flex-row">
-                                <input
-                                    type="text"
-                                    value={revisionNote}
-                                    onChange={(e) =>
-                                        setRevisionNote(e.target.value)
-                                    }
-                                    placeholder="Optional revision note / what needs to be fixed..."
-                                    className="flex-1 rounded-lg border border-rose-400/35 bg-[#121216] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-rose-400"
-                                />
-                                <button
-                                    type="button"
-                                    disabled={actionBusy}
-                                    onClick={() =>
-                                        handleReviewDecision('revision')
-                                    }
-                                    className="shrink-0 rounded-lg bg-rose-500 px-4 py-2 text-xs font-bold text-white hover:bg-rose-400 disabled:opacity-50"
-                                >
-                                    Send Back for Revision
-                                </button>
-                            </div>
-                        ) : null}
-                    </div>
-                ) : null}
-
-                {/* Submitted Output & Proof (Visible whenever member submitted proof) */}
-                {hasSubmissionOutput ? (
-                    <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                                <FileCheck2 className="h-4 w-4" />
-                                Submitted Output &amp; Proof
+            {/* Pinned Header */}
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] bg-[#111116] px-5 py-4 sm:px-6">
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${stageStyle.pill}`}
+                        >
+                            <span
+                                className={`h-1.5 w-1.5 rounded-full ${stageStyle.dot}`}
+                            />
+                            {stageStyle.label}
+                        </span>
+                        <h2 className="font-heading text-base font-bold tracking-tight text-white sm:text-lg">
+                            {canModifyTask ? 'Edit Task' : 'Task Details'}
+                        </h2>
+                        {!canModifyTask && !isMember ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] font-semibold text-zinc-400">
+                                <Eye className="h-3 w-3" />
+                                View Only
                             </span>
-                            {card.submitter_name || card.submitted_at ? (
-                                <span className="text-[11px] text-zinc-400">
-                                    {card.submitter_name
-                                        ? `By ${card.submitter_name}`
-                                        : ''}
-                                    {card.submitted_at
-                                        ? ` · ${card.submitted_at}`
-                                        : ''}
-                                </span>
-                            ) : null}
-                        </div>
-
-                        {submissionLinks.length > 0 ? (
-                            <div className="space-y-1.5">
-                                {submissionLinks.map((lnk, idx) => (
-                                    <a
-                                        key={`sub-lnk-${idx}`}
-                                        href={lnk.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="flex items-center justify-between gap-2 rounded-lg border border-sky-500/25 bg-black/30 px-3 py-2 text-xs text-sky-300 transition hover:border-sky-400/60"
-                                    >
-                                        <span className="flex min-w-0 items-center gap-2">
-                                            <Link2 className="h-3.5 w-3.5 shrink-0" />
-                                            <span className="truncate font-semibold">
-                                                {lnk.label}
-                                            </span>
-                                            <span className="truncate text-[10px] text-zinc-400">
-                                                {lnk.url}
-                                            </span>
-                                        </span>
-                                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                                    </a>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {submissionAttachments.length > 0 ? (
-                            <div className="grid gap-2 sm:grid-cols-2">
-                                {submissionAttachments.map((att, idx) => (
-                                    <a
-                                        key={`sub-att-${idx}`}
-                                        href={att.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-black/30 p-2 text-xs text-zinc-200 transition hover:border-emerald-400/50"
-                                    >
-                                        {isImageAttachment(att) ? (
-                                            <img
-                                                src={att.url}
-                                                alt={att.name}
-                                                className="h-10 w-10 shrink-0 rounded object-cover"
-                                            />
-                                        ) : (
-                                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-white/10 text-emerald-300">
-                                                <FileText className="h-5 w-5" />
-                                            </span>
-                                        )}
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate font-semibold text-white">
-                                                {att.name}
-                                            </p>
-                                            <p className="text-[10px] text-emerald-300">
-                                                Open / Download
-                                            </p>
-                                        </div>
-                                    </a>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {card.submission_notes ? (
-                            <div className="rounded-lg bg-black/30 px-3 py-2 text-xs text-zinc-200">
-                                <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                                    Output Notes
-                                </p>
-                                <p className="whitespace-pre-wrap">
-                                    {card.submission_notes}
-                                </p>
-                            </div>
                         ) : null}
                     </div>
-                ) : null}
+                    {card.creator_name ? (
+                        <p className="mt-1 text-xs text-zinc-400">
+                            Created by{' '}
+                            <span className="font-medium text-zinc-200">
+                                {card.creator_name}
+                            </span>
+                        </p>
+                    ) : null}
+                </div>
 
-                <div className="grid gap-6 lg:grid-cols-3">
-                    {/* Main Column */}
-                    <div className="space-y-5 lg:col-span-2">
-                        <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                Task Title
-                            </label>
-                            <input
-                                type="text"
-                                disabled={!canModifyTask}
-                                value={title}
-                                onChange={(e) => setTitle(e.target.value)}
-                                className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-base font-bold text-white outline-none focus:border-[#FBBF24] disabled:opacity-75"
-                            />
-                        </div>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close task details"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
+                >
+                    <X className="h-4 w-4" />
+                </button>
+            </div>
 
-                        <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                Description
-                            </label>
-                            <textarea
-                                rows={3}
-                                disabled={!canModifyTask}
-                                value={description}
-                                onChange={(e) => setDescription(e.target.value)}
-                                placeholder="Add details, acceptance criteria, or notes..."
-                                className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#FBBF24] disabled:opacity-75"
-                            />
-                        </div>
+            {/* Scrollable Two-Pane Body */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <div className="grid min-h-full lg:grid-cols-[minmax(0,1fr)_300px]">
+                    {/* LEFT PANE: Content, Workflow Banners, & Segmented Tabs */}
+                    <div className="space-y-5 p-5 sm:p-6">
+                        {actionError ? (
+                            <div
+                                role="alert"
+                                className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-200"
+                            >
+                                {actionError}
+                            </div>
+                        ) : null}
 
-                        {/* Reference Links & Reference Attachments */}
-                        {canModifyTask ||
-                        referenceLinks.length > 0 ||
-                        referenceAttachments.length > 0 ? (
-                            <div className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
-                                        <Paperclip className="h-4 w-4" />
-                                        References (Links &amp; Files)
+                        {/* Revision Note Alert */}
+                        {card.revision_note ? (
+                            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/[0.08] px-4 py-3 text-xs text-rose-200">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                                <div className="min-w-0">
+                                    <p className="font-bold uppercase tracking-wider text-rose-300">
+                                        Returned for Revision
+                                    </p>
+                                    <p className="mt-0.5 leading-relaxed text-rose-100">
+                                        {card.revision_note}
+                                    </p>
+                                </div>
+                            </div>
+                        ) : null}
+
+                        {/* Team Leader Review Action Bar (In Review) */}
+                        {showLeaderReview ? (
+                            <div className="space-y-3 rounded-xl border border-amber-400/35 bg-amber-500/[0.08] p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <p className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
+                                            Team Leader Review Required
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-zinc-300">
+                                            Inspect the submitted output, then
+                                            approve or return for revision.
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() =>
+                                                setRevisionOpen((prev) => !prev)
+                                            }
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 text-xs font-bold text-rose-200 transition hover:bg-rose-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-50"
+                                        >
+                                            <RotateCcw className="h-3.5 w-3.5" />
+                                            Revision
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() =>
+                                                handleReviewDecision('approve')
+                                            }
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 text-xs font-bold text-black transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
+                                        >
+                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                            Approve &amp; Mark Done
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {revisionOpen ? (
+                                    <div className="flex flex-col gap-2 border-t border-white/10 pt-3 sm:flex-row">
+                                        <input
+                                            type="text"
+                                            value={revisionNote}
+                                            onChange={(e) =>
+                                                setRevisionNote(e.target.value)
+                                            }
+                                            placeholder="Optional revision note / what needs to be fixed..."
+                                            className="h-9 flex-1 rounded-lg border border-rose-400/35 bg-[#0D0D12] px-3 text-xs text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-400/25"
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={actionBusy}
+                                            onClick={() =>
+                                                handleReviewDecision('revision')
+                                            }
+                                            className="h-9 shrink-0 rounded-lg bg-rose-500 px-4 text-xs font-bold text-white transition hover:bg-rose-400 disabled:opacity-50"
+                                        >
+                                            Send Back
+                                        </button>
+                                    </div>
+                                ) : null}
+                            </div>
+                        ) : null}
+
+                        {/* Submitted Output & Proof Showcase */}
+                        {hasSubmissionOutput ? (
+                            <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                                        <FileCheck2 className="h-4 w-4" />
+                                        Submitted Output &amp; Proof
                                     </span>
-                                    {canModifyTask ? (
-                                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25">
-                                            <Upload className="h-3 w-3" />
-                                            {uploadingRef
-                                                ? 'Uploading...'
-                                                : '+ Upload File'}
-                                            <input
-                                                type="file"
-                                                multiple
-                                                disabled={uploadingRef}
-                                                onChange={
-                                                    handleUploadReferenceFiles
-                                                }
-                                                className="hidden"
-                                            />
-                                        </label>
+                                    {card.submitter_name ||
+                                    card.submitted_at ? (
+                                        <span className="text-[11px] text-zinc-400">
+                                            {card.submitter_name
+                                                ? `By ${card.submitter_name}`
+                                                : ''}
+                                            {card.submitted_at
+                                                ? ` · ${card.submitted_at}`
+                                                : ''}
+                                        </span>
                                     ) : null}
                                 </div>
 
-                                {referenceLinks.length > 0 ? (
+                                {submissionLinks.length > 0 ? (
                                     <div className="space-y-1.5">
-                                        {referenceLinks.map((lnk, idx) => (
-                                            <div
-                                                key={`ref-lnk-${idx}`}
-                                                className="flex items-center justify-between gap-2 rounded-lg bg-black/30 px-3 py-1.5 text-xs"
+                                        {submissionLinks.map((lnk, idx) => (
+                                            <a
+                                                key={`sub-lnk-${idx}`}
+                                                href={lnk.url}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="flex items-center justify-between gap-2 rounded-lg border border-sky-500/25 bg-black/35 px-3 py-2 text-xs text-sky-300 transition hover:border-sky-400/60"
                                             >
-                                                <a
-                                                    href={lnk.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="flex min-w-0 items-center gap-1.5 text-sky-300 hover:underline"
-                                                >
-                                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                                <span className="flex min-w-0 items-center gap-2">
+                                                    <Link2 className="h-3.5 w-3.5 shrink-0" />
                                                     <span className="truncate font-semibold">
                                                         {lnk.label}
                                                     </span>
-                                                    <span className="truncate text-[10px] text-zinc-500">
-                                                        ({lnk.url})
+                                                    <span className="truncate text-[11px] text-zinc-400">
+                                                        {lnk.url}
                                                     </span>
-                                                </a>
-                                                {canModifyTask ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setReferenceLinks(
-                                                                (prev) =>
-                                                                    prev.filter(
-                                                                        (_, i) =>
-                                                                            i !==
-                                                                            idx,
-                                                                    ),
-                                                            )
-                                                        }
-                                                        className="shrink-0 text-zinc-500 hover:text-rose-400"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </button>
-                                                ) : null}
-                                            </div>
+                                                </span>
+                                                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                            </a>
                                         ))}
                                     </div>
                                 ) : null}
 
-                                {referenceAttachments.length > 0 ? (
+                                {submissionAttachments.length > 0 ? (
                                     <div className="grid gap-2 sm:grid-cols-2">
-                                        {referenceAttachments.map((att, idx) => (
-                                            <div
-                                                key={`ref-att-${idx}`}
-                                                className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/30 p-2 text-xs"
-                                            >
+                                        {submissionAttachments.map(
+                                            (att, idx) => (
                                                 <a
+                                                    key={`sub-att-${idx}`}
                                                     href={att.url}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    className="flex min-w-0 flex-1 items-center gap-2 text-zinc-200 hover:text-sky-300"
+                                                    className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-black/35 p-2 text-xs text-zinc-200 transition hover:border-emerald-400/50"
                                                 >
                                                     {isImageAttachment(att) ? (
                                                         <img
                                                             src={att.url}
                                                             alt={att.name}
-                                                            className="h-8 w-8 shrink-0 rounded object-cover"
+                                                            className="h-10 w-10 shrink-0 rounded-md object-cover"
                                                         />
                                                     ) : (
-                                                        <FileText className="h-4 w-4 shrink-0 text-sky-300" />
+                                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/10 text-emerald-300">
+                                                            <FileText className="h-5 w-5" />
+                                                        </span>
                                                     )}
-                                                    <span className="truncate">
-                                                        {att.name}
-                                                    </span>
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate font-semibold text-white">
+                                                            {att.name}
+                                                        </p>
+                                                        <p className="text-[11px] text-emerald-300">
+                                                            Open / Download
+                                                        </p>
+                                                    </div>
                                                 </a>
-                                                {canModifyTask ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setReferenceAttachments(
-                                                                (prev) =>
-                                                                    prev.filter(
-                                                                        (_, i) =>
-                                                                            i !==
-                                                                            idx,
-                                                                    ),
-                                                            )
-                                                        }
-                                                        className="shrink-0 text-zinc-500 hover:text-rose-400"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </button>
-                                                ) : null}
-                                            </div>
-                                        ))}
+                                            ),
+                                        )}
                                     </div>
                                 ) : null}
 
-                                {canModifyTask ? (
-                                    <div className="grid gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-5">
-                                        <input
-                                            type="text"
-                                            value={newRefLabel}
-                                            onChange={(e) =>
-                                                setNewRefLabel(e.target.value)
-                                            }
-                                            placeholder="Label (e.g. Figma)"
-                                            className="rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400 sm:col-span-2"
-                                        />
-                                        <div className="flex gap-1.5 sm:col-span-3">
-                                            <input
-                                                type="text"
-                                                value={newRefUrl}
-                                                onChange={(e) =>
-                                                    setNewRefUrl(e.target.value)
-                                                }
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        e.preventDefault();
-                                                        handleAddReferenceLink();
-                                                    }
-                                                }}
-                                                placeholder="Reference URL (https://...)"
-                                                className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400"
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={handleAddReferenceLink}
-                                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 hover:text-black"
-                                            >
-                                                <Plus className="h-3.5 w-3.5" />
-                                                Add
-                                            </button>
-                                        </div>
+                                {card.submission_notes ? (
+                                    <div className="rounded-lg border border-white/[0.06] bg-black/30 px-3 py-2.5 text-xs text-zinc-200">
+                                        <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                                            Output Notes
+                                        </p>
+                                        <p className="whitespace-pre-wrap leading-relaxed">
+                                            {card.submission_notes}
+                                        </p>
                                     </div>
                                 ) : null}
                             </div>
                         ) : null}
 
-                        {/* Required Proof / Deliverables Configuration */}
-                        {canModifyTask ||
-                        requiredDeliverables.length > 0 ||
-                        deliverableInstructions ? (
-                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-4">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                                    <FileCheck2 className="h-4 w-4" />
-                                    Required Proof on Submission
-                                </span>
-
-                                <div className="flex flex-wrap gap-2">
-                                    {DELIVERABLE_OPTIONS.map((opt) => {
-                                        const active =
-                                            requiredDeliverables.includes(
-                                                opt.id,
-                                            );
-                                        if (!canModifyTask && !active) {
-                                            return null;
-                                        }
-                                        return (
-                                            <button
-                                                key={opt.id}
-                                                type="button"
-                                                disabled={!canModifyTask}
-                                                onClick={() =>
-                                                    toggleDeliverable(opt.id)
-                                                }
-                                                title={opt.hint}
-                                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-default ${
-                                                    active
-                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/15 text-[#FBBF24]'
-                                                        : 'border-white/10 bg-black/25 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                                                }`}
-                                            >
-                                                {active ? (
-                                                    <CheckSquare className="h-3.5 w-3.5" />
-                                                ) : (
-                                                    <Square className="h-3.5 w-3.5" />
-                                                )}
-                                                {opt.label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-
-                                {canModifyTask ? (
-                                    <input
-                                        type="text"
-                                        value={deliverableInstructions}
-                                        onChange={(e) =>
-                                            setDeliverableInstructions(
-                                                e.target.value,
-                                            )
-                                        }
-                                        placeholder="Optional proof hint (e.g. Paste Figma link or upload final poster screenshot)"
-                                        className="w-full rounded-lg border border-white/10 bg-[#121216] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                                    />
-                                ) : deliverableInstructions ? (
-                                    <p className="text-xs text-zinc-300">
-                                        {deliverableInstructions}
-                                    </p>
-                                ) : null}
-                            </div>
-                        ) : null}
-
-                        {/* Checklist Section */}
-                        <div className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4">
-                            <div className="flex items-center justify-between">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                                    <CheckSquare className="h-4 w-4" />
-                                    Checklist ({completedChecks}/
-                                    {checklists.length})
-                                </span>
-                                {checklists.length > 0 ? (
-                                    <span className="text-xs font-semibold text-zinc-400">
-                                        {checkProgress}%
-                                    </span>
-                                ) : null}
-                            </div>
-
-                            {checklists.length > 0 ? (
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                                    <div
-                                        className="h-full rounded-full bg-emerald-400 transition-all"
-                                        style={{ width: `${checkProgress}%` }}
-                                    />
-                                </div>
-                            ) : null}
-
-                            <div className="space-y-1.5">
-                                {checklists.map((item) => (
-                                    <div
-                                        key={item.id}
-                                        className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-2"
-                                    >
-                                        <button
-                                            type="button"
-                                            disabled={!canToggleCheck}
-                                            title={
-                                                !canToggleCheck
-                                                    ? 'Only assigned team members or Team Leader can check off completed subtasks'
-                                                    : undefined
-                                            }
-                                            onClick={() =>
-                                                handleToggleChecklist(item)
-                                            }
-                                            className="flex flex-1 items-center gap-2 text-left text-sm disabled:cursor-default"
-                                        >
-                                            {item.is_completed ? (
-                                                <CheckSquare className="h-4 w-4 shrink-0 text-emerald-400" />
-                                            ) : (
-                                                <Square className="h-4 w-4 shrink-0 text-zinc-500" />
-                                            )}
-                                            <span
-                                                className={
-                                                    item.is_completed
-                                                        ? 'text-zinc-500 line-through'
-                                                        : 'text-zinc-200'
-                                                }
-                                            >
-                                                {item.title}
-                                            </span>
-                                        </button>
-                                        {canModifyTask ? (
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setPendingDelete({
-                                                        type: 'checklist',
-                                                        id: item.id,
-                                                        message: `Delete checklist item "${item.title}"?`,
-                                                    })
-                                                }
-                                                className="text-zinc-500 hover:text-rose-400"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        ) : null}
-                                    </div>
-                                ))}
-                            </div>
-
-                            {canModifyTask ? (
-                                <form
-                                    onSubmit={handleAddChecklist}
-                                    className="flex gap-2"
-                                >
-                                    <input
-                                        type="text"
-                                        value={newCheckTitle}
-                                        onChange={(e) =>
-                                            setNewCheckTitle(e.target.value)
-                                        }
-                                        placeholder="Add a subtask..."
-                                        className="flex-1 rounded-lg border border-white/10 bg-[#121216] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                                    />
-                                    <button
-                                        type="submit"
-                                        className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FBBF24] hover:text-black"
-                                    >
-                                        <Plus className="h-3.5 w-3.5" />
-                                        Add
-                                    </button>
-                                </form>
-                            ) : null}
-                        </div>
-
-                        {/* Comments Section */}
-                        <div className="space-y-3 rounded-xl border border-white/10 bg-[#18181d] p-4">
-                            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
-                                <MessageSquare className="h-4 w-4 text-[#FBBF24]" />
-                                Comments ({comments.length})
-                            </div>
-
-                            {canComment ? (
-                                <form
-                                    onSubmit={handleAddComment}
-                                    className="flex gap-2"
-                                >
-                                    <input
-                                        type="text"
-                                        value={newComment}
-                                        onChange={(e) =>
-                                            setNewComment(e.target.value)
-                                        }
-                                        placeholder="Write an update or question..."
-                                        className="flex-1 rounded-lg border border-white/10 bg-[#121216] px-3 py-2 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                                    />
-                                    <button
-                                        type="submit"
-                                        className="inline-flex items-center gap-1 rounded-lg bg-[#FBBF24] px-3.5 py-2 text-xs font-bold text-black hover:bg-[#FCD34D]"
-                                    >
-                                        <Send className="h-3.5 w-3.5" />
-                                    </button>
-                                </form>
-                            ) : null}
-
-                            <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
-                                {comments.length === 0 ? (
-                                    <p className="text-xs text-zinc-500">
-                                        No comments yet.
-                                    </p>
-                                ) : (
-                                    comments.map((c) => (
-                                        <div
-                                            key={c.id}
-                                            className="rounded-lg bg-black/30 px-3 py-2 text-xs"
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="font-semibold text-white">
-                                                    {c.author_name}
-                                                </span>
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-[10px] text-zinc-500">
-                                                        {c.created_at}
-                                                    </span>
-                                                    {canComment &&
-                                                    c.admin_user_id ===
-                                                        currentAdminId ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setPendingDelete({
-                                                                    type: 'comment',
-                                                                    id: c.id,
-                                                                    message:
-                                                                        'Delete this comment?',
-                                                                })
-                                                            }
-                                                            className="text-zinc-500 hover:text-rose-400"
-                                                        >
-                                                            <Trash2 className="h-3 w-3" />
-                                                        </button>
-                                                    ) : null}
-                                                </div>
-                                            </div>
-                                            <p className="mt-1 whitespace-pre-wrap text-zinc-300">
-                                                {c.body}
-                                            </p>
-                                        </div>
-                                    ))
-                                )}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Sidebar Metadata Column */}
-                    <div className="space-y-4">
-                        {/* Priority */}
-                        <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                Priority
-                            </label>
-                            <select
-                                disabled={!canModifyTask}
-                                value={priority}
-                                onChange={(e) => setPriority(e.target.value)}
-                                className="w-full rounded-lg border border-white/10 bg-[#121216] px-3 py-2 text-xs font-semibold text-white outline-none focus:border-[#FBBF24] disabled:opacity-70"
+                        {/* Task Title */}
+                        <div>
+                            <label
+                                htmlFor="detail-task-title"
+                                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-400"
                             >
-                                {Object.entries(PRIORITY_STYLES).map(
-                                    ([key, info]) => (
-                                        <option key={key} value={key}>
-                                            {info.label}
-                                        </option>
-                                    ),
-                                )}
-                            </select>
+                                Task Title
+                            </label>
+                            {canModifyTask ? (
+                                <input
+                                    id="detail-task-title"
+                                    type="text"
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    className="h-11 w-full rounded-xl border border-white/[0.12] bg-[#16161C] px-3.5 text-[15px] font-semibold text-white placeholder:text-zinc-500 transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                />
+                            ) : (
+                                <h3 className="text-lg font-bold leading-snug text-white">
+                                    {title}
+                                </h3>
+                            )}
                         </div>
 
-                        {/* Due Date */}
-                        <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                <Calendar className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                Due Date
+                        {/* Description */}
+                        <div>
+                            <label
+                                htmlFor="detail-task-desc"
+                                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-400"
+                            >
+                                Description
                             </label>
-                            <input
-                                type="date"
-                                disabled={!canModifyTask}
-                                value={dueDate}
-                                onChange={(e) => setDueDate(e.target.value)}
-                                className="w-full rounded-lg border border-white/10 bg-[#121216] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24] disabled:opacity-70"
-                            />
+                            {canModifyTask ? (
+                                <textarea
+                                    id="detail-task-desc"
+                                    rows={3}
+                                    value={description}
+                                    onChange={(e) =>
+                                        setDescription(e.target.value)
+                                    }
+                                    placeholder="Add details, acceptance criteria, or notes..."
+                                    className="w-full resize-none rounded-xl border border-white/[0.12] bg-[#16161C] px-3.5 py-2.5 text-sm leading-relaxed text-zinc-100 placeholder:text-zinc-500 transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                />
+                            ) : description?.trim() ? (
+                                <div className="rounded-xl border border-white/[0.08] bg-[#14141B] px-4 py-3 text-sm leading-relaxed text-zinc-200 whitespace-pre-wrap">
+                                    {description}
+                                </div>
+                            ) : (
+                                <p className="text-xs italic text-zinc-500">
+                                    No description provided.
+                                </p>
+                            )}
                         </div>
 
-                        {/* Labels */}
-                        <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                <Tag className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                Labels
-                            </label>
-                            <div className="flex flex-wrap gap-1.5">
-                                {LABEL_PRESETS.map((preset) => {
-                                    const active = labels.some(
-                                        (l) => l.name === preset.name,
-                                    );
+                        {/* Unified Segmented Panel */}
+                        <div className="overflow-hidden rounded-xl border border-white/[0.09] bg-[#131319]">
+                            <div
+                                role="tablist"
+                                aria-label="Task detail sections"
+                                className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] bg-[#101015] p-2"
+                            >
+                                {tabs.map((tab) => {
+                                    const Icon = tab.icon;
+                                    const isActive = activeTab === tab.id;
                                     return (
                                         <button
-                                            key={preset.name}
+                                            key={tab.id}
                                             type="button"
-                                            disabled={!canModifyTask}
-                                            onClick={() => toggleLabel(preset)}
-                                            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition disabled:cursor-default ${
-                                                active
-                                                    ? LABEL_COLOR_CLASSES[
-                                                          preset.color
-                                                      ]
-                                                    : 'border-white/10 bg-black/30 text-zinc-500 hover:text-zinc-300'
+                                            role="tab"
+                                            aria-selected={isActive}
+                                            onClick={() => setActiveTab(tab.id)}
+                                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] ${
+                                                isActive
+                                                    ? tab.activeClass
+                                                    : 'border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200'
                                             }`}
                                         >
-                                            {preset.name}
+                                            <Icon className="h-3.5 w-3.5 shrink-0" />
+                                            <span>{tab.label}</span>
+                                            {tab.badge ? (
+                                                <span
+                                                    className={`ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${tab.badgeClass}`}
+                                                >
+                                                    {tab.badge}
+                                                </span>
+                                            ) : null}
                                         </button>
                                     );
                                 })}
                             </div>
+
+                            <div className="min-h-[200px] p-4">
+                                {/* TAB 1: CHECKLIST */}
+                                {activeTab === 'checklist' ? (
+                                    <div className="space-y-3">
+                                        {checklists.length > 0 ? (
+                                            <div className="flex items-center gap-3">
+                                                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                                                    <div
+                                                        className={`h-full rounded-full transition-all duration-300 ${
+                                                            completedChecks ===
+                                                            checklists.length
+                                                                ? 'bg-emerald-400'
+                                                                : 'bg-[#FBBF24]'
+                                                        }`}
+                                                        style={{
+                                                            width: `${checkProgress}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                                <span className="shrink-0 text-xs font-bold text-zinc-300">
+                                                    {checkProgress}%
+                                                </span>
+                                            </div>
+                                        ) : null}
+
+                                        {checklists.length > 0 ? (
+                                            <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                                                {checklists.map((item) => (
+                                                    <div
+                                                        key={item.id}
+                                                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 transition hover:border-white/[0.12]"
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            disabled={
+                                                                !canToggleCheck
+                                                            }
+                                                            title={
+                                                                !canToggleCheck
+                                                                    ? 'Only assigned team members or Team Leader can check off completed subtasks'
+                                                                    : undefined
+                                                            }
+                                                            onClick={() =>
+                                                                handleToggleChecklist(
+                                                                    item,
+                                                                )
+                                                            }
+                                                            className="flex flex-1 items-center gap-2.5 text-left text-xs font-medium disabled:cursor-default"
+                                                        >
+                                                            {item.is_completed ? (
+                                                                <CheckSquare className="h-4 w-4 shrink-0 text-emerald-400" />
+                                                            ) : (
+                                                                <Square className="h-4 w-4 shrink-0 text-zinc-500" />
+                                                            )}
+                                                            <span
+                                                                className={
+                                                                    item.is_completed
+                                                                        ? 'text-zinc-500 line-through'
+                                                                        : 'text-zinc-100'
+                                                                }
+                                                            >
+                                                                {item.title}
+                                                            </span>
+                                                        </button>
+                                                        {canModifyTask ? (
+                                                            <button
+                                                                type="button"
+                                                                aria-label={`Delete subtask ${item.title}`}
+                                                                onClick={() =>
+                                                                    setPendingDelete(
+                                                                        {
+                                                                            type: 'checklist',
+                                                                            id: item.id,
+                                                                            message: `Delete checklist item "${item.title}"?`,
+                                                                        },
+                                                                    )
+                                                                }
+                                                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        ) : null}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.08] bg-black/20 px-4 py-6 text-center">
+                                                <CheckSquare className="mb-1.5 h-5 w-5 text-zinc-500" />
+                                                <p className="text-xs font-medium text-zinc-300">
+                                                    No checklist items yet
+                                                </p>
+                                            </div>
+                                        )}
+
+                                        {canModifyTask ? (
+                                            <form
+                                                onSubmit={handleAddChecklist}
+                                                className="flex gap-2 pt-1"
+                                            >
+                                                <label
+                                                    htmlFor="detail-new-checklist"
+                                                    className="sr-only"
+                                                >
+                                                    Add a subtask
+                                                </label>
+                                                <input
+                                                    id="detail-new-checklist"
+                                                    type="text"
+                                                    value={newCheckTitle}
+                                                    onChange={(e) =>
+                                                        setNewCheckTitle(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    placeholder="Add a subtask and press Enter..."
+                                                    className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0D0D12] px-3 text-xs text-white placeholder:text-zinc-500 transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                                />
+                                                <button
+                                                    type="submit"
+                                                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.07] px-3.5 text-xs font-semibold text-white transition hover:border-[#FBBF24]/40 hover:bg-[#FBBF24] hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
+                                                >
+                                                    <Plus className="h-3.5 w-3.5" />
+                                                    Add
+                                                </button>
+                                            </form>
+                                        ) : null}
+                                    </div>
+                                ) : null}
+
+                                {/* TAB 2: REFERENCES */}
+                                {activeTab === 'references' ? (
+                                    <div className="space-y-3">
+                                        {canModifyTask ? (
+                                            <>
+                                                <div className="grid gap-2 sm:grid-cols-[150px_minmax(0,1fr)_auto]">
+                                                    <input
+                                                        type="text"
+                                                        value={newRefLabel}
+                                                        onChange={(e) =>
+                                                            setNewRefLabel(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        placeholder="Label (e.g. Figma)"
+                                                        aria-label="Reference label"
+                                                        className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0D12] px-3 text-xs text-white placeholder:text-zinc-500 transition focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/25"
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        value={newRefUrl}
+                                                        onChange={(e) =>
+                                                            setNewRefUrl(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        onKeyDown={(e) => {
+                                                            if (
+                                                                e.key ===
+                                                                'Enter'
+                                                            ) {
+                                                                e.preventDefault();
+                                                                handleAddReferenceLink();
+                                                            }
+                                                        }}
+                                                        placeholder="https://figma.com/file/..."
+                                                        aria-label="Reference URL"
+                                                        className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0D12] px-3 text-xs text-white placeholder:text-zinc-500 transition focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/25"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={
+                                                            handleAddReferenceLink
+                                                        }
+                                                        className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.07] px-3.5 text-xs font-semibold text-white transition hover:border-sky-400/50 hover:bg-sky-400 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                                                    >
+                                                        <Plus className="h-3.5 w-3.5" />
+                                                        Add
+                                                    </button>
+                                                </div>
+
+                                                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed border-sky-400/30 bg-sky-500/[0.05] px-3.5 py-2.5 text-xs transition hover:border-sky-400/60 hover:bg-sky-500/[0.1]">
+                                                    <span className="flex items-center gap-2 text-sky-200">
+                                                        <Upload className="h-4 w-4 shrink-0 text-sky-400" />
+                                                        <span className="font-medium">
+                                                            {uploadingRef
+                                                                ? 'Uploading files...'
+                                                                : 'Upload reference files'}
+                                                        </span>
+                                                    </span>
+                                                    <span className="rounded-md border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200">
+                                                        Browse
+                                                    </span>
+                                                    <input
+                                                        type="file"
+                                                        multiple
+                                                        disabled={uploadingRef}
+                                                        onChange={
+                                                            handleUploadReferenceFiles
+                                                        }
+                                                        className="hidden"
+                                                    />
+                                                </label>
+                                            </>
+                                        ) : null}
+
+                                        {referencesCount > 0 ? (
+                                            <div className="space-y-2">
+                                                {referenceLinks.map(
+                                                    (lnk, idx) => (
+                                                        <div
+                                                            key={`ref-lnk-${idx}`}
+                                                            className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2 text-xs"
+                                                        >
+                                                            <a
+                                                                href={lnk.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="flex min-w-0 items-center gap-2 text-sky-300 hover:underline"
+                                                            >
+                                                                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                                                <span className="truncate font-semibold">
+                                                                    {lnk.label}
+                                                                </span>
+                                                                <span className="truncate text-[11px] text-zinc-400">
+                                                                    {lnk.url}
+                                                                </span>
+                                                            </a>
+                                                            {canModifyTask ? (
+                                                                <button
+                                                                    type="button"
+                                                                    aria-label={`Remove link ${lnk.label}`}
+                                                                    onClick={() =>
+                                                                        setReferenceLinks(
+                                                                            (
+                                                                                prev,
+                                                                            ) =>
+                                                                                prev.filter(
+                                                                                    (
+                                                                                        _,
+                                                                                        i,
+                                                                                    ) =>
+                                                                                        i !==
+                                                                                        idx,
+                                                                                ),
+                                                                        )
+                                                                    }
+                                                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400"
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                </button>
+                                                            ) : null}
+                                                        </div>
+                                                    ),
+                                                )}
+
+                                                {referenceAttachments.length >
+                                                0 ? (
+                                                    <div className="grid gap-2 sm:grid-cols-2">
+                                                        {referenceAttachments.map(
+                                                            (att, idx) => (
+                                                                <div
+                                                                    key={`ref-att-${idx}`}
+                                                                    className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-black/30 p-2 text-xs"
+                                                                >
+                                                                    <a
+                                                                        href={
+                                                                            att.url
+                                                                        }
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        className="flex min-w-0 flex-1 items-center gap-2 text-zinc-200 hover:text-sky-300"
+                                                                    >
+                                                                        {isImageAttachment(
+                                                                            att,
+                                                                        ) ? (
+                                                                            <img
+                                                                                src={
+                                                                                    att.url
+                                                                                }
+                                                                                alt={
+                                                                                    att.name
+                                                                                }
+                                                                                className="h-8 w-8 shrink-0 rounded object-cover"
+                                                                            />
+                                                                        ) : (
+                                                                            <FileText className="h-4 w-4 shrink-0 text-sky-300" />
+                                                                        )}
+                                                                        <span className="truncate font-medium">
+                                                                            {
+                                                                                att.name
+                                                                            }
+                                                                        </span>
+                                                                    </a>
+                                                                    {canModifyTask ? (
+                                                                        <button
+                                                                            type="button"
+                                                                            aria-label={`Remove attachment ${att.name}`}
+                                                                            onClick={() =>
+                                                                                setReferenceAttachments(
+                                                                                    (
+                                                                                        prev,
+                                                                                    ) =>
+                                                                                        prev.filter(
+                                                                                            (
+                                                                                                _,
+                                                                                                i,
+                                                                                            ) =>
+                                                                                                i !==
+                                                                                                idx,
+                                                                                        ),
+                                                                                )
+                                                                            }
+                                                                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400"
+                                                                        >
+                                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    ) : null}
+                                                                </div>
+                                                            ),
+                                                        )}
+                                                    </div>
+                                                ) : null}
+                                            </div>
+                                        ) : (
+                                            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.08] bg-black/20 px-4 py-6 text-center">
+                                                <Paperclip className="mb-1.5 h-5 w-5 text-zinc-500" />
+                                                <p className="text-xs font-medium text-zinc-300">
+                                                    No references attached
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : null}
+
+                                {/* TAB 3: REQUIRED PROOF */}
+                                {activeTab === 'proof' && showProofTab ? (
+                                    <div className="space-y-3">
+                                        <p className="text-xs text-zinc-400">
+                                            {canModifyTask
+                                                ? 'Require assignees to attach specific proof when submitting for review.'
+                                                : 'Required deliverables to attach when submitting this task for review.'}
+                                        </p>
+
+                                        <div className="grid gap-2 sm:grid-cols-3">
+                                            {DELIVERABLE_OPTIONS.map((opt) => {
+                                                const active =
+                                                    requiredDeliverables.includes(
+                                                        opt.id,
+                                                    );
+                                                if (!canModifyTask && !active) {
+                                                    return null;
+                                                }
+                                                const OptIcon =
+                                                    DELIVERABLE_ICONS[opt.id] ||
+                                                    FileCheck2;
+                                                return (
+                                                    <button
+                                                        key={opt.id}
+                                                        type="button"
+                                                        disabled={
+                                                            !canModifyTask
+                                                        }
+                                                        aria-pressed={active}
+                                                        onClick={() =>
+                                                            toggleDeliverable(
+                                                                opt.id,
+                                                            )
+                                                        }
+                                                        className={`flex flex-col items-start rounded-xl border p-3 text-left transition disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] ${
+                                                            active
+                                                                ? 'border-[#FBBF24]/60 bg-[#FBBF24]/12'
+                                                                : 'border-white/[0.08] bg-[#0D0D12] hover:border-white/20 hover:bg-white/[0.03]'
+                                                        }`}
+                                                    >
+                                                        <div className="flex w-full items-center justify-between gap-2">
+                                                            <OptIcon
+                                                                className={`h-4 w-4 ${active ? 'text-[#FBBF24]' : 'text-zinc-400'}`}
+                                                            />
+                                                            <span
+                                                                className={`flex h-4 w-4 items-center justify-center rounded border transition ${
+                                                                    active
+                                                                        ? 'border-[#FBBF24] bg-[#FBBF24] text-black'
+                                                                        : 'border-zinc-600'
+                                                                }`}
+                                                            >
+                                                                {active ? (
+                                                                    <Check
+                                                                        className="h-3 w-3"
+                                                                        strokeWidth={
+                                                                            3
+                                                                        }
+                                                                    />
+                                                                ) : null}
+                                                            </span>
+                                                        </div>
+                                                        <span className="mt-2 text-xs font-semibold text-white">
+                                                            {opt.label}
+                                                        </span>
+                                                        <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-zinc-400">
+                                                            {opt.hint}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {canModifyTask ? (
+                                            <div>
+                                                <label
+                                                    htmlFor="detail-deliverable-hint"
+                                                    className="mb-1 block text-[11px] font-medium text-zinc-400"
+                                                >
+                                                    Deliverable Instructions
+                                                    (Optional)
+                                                </label>
+                                                <input
+                                                    id="detail-deliverable-hint"
+                                                    type="text"
+                                                    value={
+                                                        deliverableInstructions
+                                                    }
+                                                    onChange={(e) =>
+                                                        setDeliverableInstructions(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    placeholder="e.g. Paste Figma link or upload final poster PNG"
+                                                    className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0D12] px-3 text-xs text-white placeholder:text-zinc-500 transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                                />
+                                            </div>
+                                        ) : deliverableInstructions ? (
+                                            <div className="rounded-lg border border-amber-400/20 bg-amber-500/[0.06] px-3 py-2 text-xs text-amber-100">
+                                                <span className="font-semibold text-amber-300">
+                                                    Note:{' '}
+                                                </span>
+                                                {deliverableInstructions}
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                ) : null}
+
+                                {/* TAB 4: COMMENTS */}
+                                {activeTab === 'comments' ? (
+                                    <div className="space-y-3">
+                                        {canComment ? (
+                                            <form
+                                                onSubmit={handleAddComment}
+                                                className="flex gap-2"
+                                            >
+                                                <label
+                                                    htmlFor="detail-new-comment"
+                                                    className="sr-only"
+                                                >
+                                                    Write a comment
+                                                </label>
+                                                <input
+                                                    id="detail-new-comment"
+                                                    type="text"
+                                                    value={newComment}
+                                                    onChange={(e) =>
+                                                        setNewComment(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    placeholder="Write an update or question..."
+                                                    className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0D0D12] px-3 text-xs text-white placeholder:text-zinc-500 transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                                />
+                                                <button
+                                                    type="submit"
+                                                    aria-label="Send comment"
+                                                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#FBBF24] px-3.5 text-xs font-bold text-black transition hover:bg-[#FCD34D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
+                                                >
+                                                    <Send className="h-3.5 w-3.5" />
+                                                    Send
+                                                </button>
+                                            </form>
+                                        ) : null}
+
+                                        <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                                            {comments.length === 0 ? (
+                                                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.08] bg-black/20 px-4 py-6 text-center">
+                                                    <MessageSquare className="mb-1.5 h-5 w-5 text-zinc-500" />
+                                                    <p className="text-xs font-medium text-zinc-300">
+                                                        No comments yet
+                                                    </p>
+                                                </div>
+                                            ) : (
+                                                comments.map((c) => (
+                                                    <div
+                                                        key={c.id}
+                                                        className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2.5 text-xs"
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-[#FBBF24]">
+                                                                    {getInitials(
+                                                                        c.author_name,
+                                                                    )}
+                                                                </span>
+                                                                <span className="font-semibold text-white">
+                                                                    {
+                                                                        c.author_name
+                                                                    }
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex items-center gap-2">
+                                                                <span className="text-[10px] text-zinc-400">
+                                                                    {
+                                                                        c.created_at
+                                                                    }
+                                                                </span>
+                                                                {canComment &&
+                                                                c.admin_user_id ===
+                                                                    currentAdminId ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        aria-label="Delete comment"
+                                                                        onClick={() =>
+                                                                            setPendingDelete(
+                                                                                {
+                                                                                    type: 'comment',
+                                                                                    id: c.id,
+                                                                                    message:
+                                                                                        'Delete this comment?',
+                                                                                },
+                                                                            )
+                                                                        }
+                                                                        className="inline-flex h-5 w-5 items-center justify-center rounded text-zinc-500 transition hover:bg-rose-500/15 hover:text-rose-400"
+                                                                    >
+                                                                        <Trash2 className="h-3 w-3" />
+                                                                    </button>
+                                                                ) : null}
+                                                            </div>
+                                                        </div>
+                                                        <p className="mt-1.5 whitespace-pre-wrap pl-8 leading-relaxed text-zinc-200">
+                                                            {c.body}
+                                                        </p>
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                ) : null}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* RIGHT PANE: Properties Sidebar */}
+                    <aside className="space-y-4 border-t border-white/[0.08] bg-[#131318] p-5 lg:border-l lg:border-t-0">
+                        {/* Priority */}
+                        <div>
+                            <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                                <Flag className="h-3.5 w-3.5 text-zinc-400" />
+                                Priority
+                            </span>
+                            {canModifyTask ? (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                    {Object.entries(PRIORITY_STYLES).map(
+                                        ([key, info]) => {
+                                            const active = priority === key;
+                                            return (
+                                                <button
+                                                    key={key}
+                                                    type="button"
+                                                    aria-pressed={active}
+                                                    onClick={() =>
+                                                        setPriority(key)
+                                                    }
+                                                    className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] ${
+                                                        active
+                                                            ? PRIORITY_ACTIVE_CLASSES[
+                                                                  key
+                                                              ]
+                                                            : 'border-white/[0.08] bg-[#0D0D12] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                                                    }`}
+                                                >
+                                                    <span
+                                                        className={`h-1.5 w-1.5 rounded-full ${PRIORITY_DOT_CLASSES[key] || 'bg-zinc-400'}`}
+                                                    />
+                                                    {info.label}
+                                                </button>
+                                            );
+                                        },
+                                    )}
+                                </div>
+                            ) : (
+                                <span
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${PRIORITY_ACTIVE_CLASSES[priority] ?? PRIORITY_ACTIVE_CLASSES.medium}`}
+                                >
+                                    <span
+                                        className={`h-1.5 w-1.5 rounded-full ${PRIORITY_DOT_CLASSES[priority] ?? 'bg-sky-400'}`}
+                                    />
+                                    {currentPriorityInfo.label}
+                                </span>
+                            )}
                         </div>
 
-                        {/* Assignees (Multiple selection supported) */}
-                        <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                Assignees ({assigneeIds.length})
-                            </label>
+                        {/* Due Date */}
+                        <div>
+                            <div className="mb-1.5 flex items-center justify-between">
+                                <label
+                                    htmlFor="detail-due-date"
+                                    className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+                                >
+                                    <Calendar className="h-3.5 w-3.5 text-zinc-400" />
+                                    Due Date
+                                </label>
+                                {canModifyTask && dueDate ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setDueDate('')}
+                                        className="text-[11px] font-medium text-zinc-400 transition hover:text-rose-400"
+                                    >
+                                        Clear
+                                    </button>
+                                ) : null}
+                            </div>
                             {canModifyTask ? (
-                                <p className="mb-2 text-[10px] text-zinc-500">
-                                    Select multiple members to collaborate on
-                                    this task.
+                                <input
+                                    id="detail-due-date"
+                                    type="date"
+                                    value={dueDate}
+                                    onChange={(e) => setDueDate(e.target.value)}
+                                    className="h-9 w-full rounded-lg border border-white/[0.12] bg-[#0D0D12] px-3 text-xs font-medium text-white [color-scheme:dark] transition focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                />
+                            ) : (
+                                <p className="rounded-lg border border-white/[0.08] bg-[#0D0D12] px-3 py-2 text-xs font-medium text-zinc-200">
+                                    {dueDate || 'No due date set'}
                                 </p>
+                            )}
+                        </div>
+
+                        {/* Assignees */}
+                        <div className="border-t border-white/[0.07] pt-4">
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                                    <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
+                                    Assignees
+                                    <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-bold text-zinc-200">
+                                        {assigneeIds.length}
+                                    </span>
+                                </span>
+                                {canModifyTask && assigneeIds.length > 0 ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setAssigneeIds([])}
+                                        className="text-[11px] font-medium text-zinc-400 transition hover:text-rose-400"
+                                    >
+                                        Clear
+                                    </button>
+                                ) : null}
+                            </div>
+
+                            {canModifyTask && assignableMembers.length > 5 ? (
+                                <div className="relative mb-2">
+                                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                                    <input
+                                        type="text"
+                                        value={memberSearch}
+                                        onChange={(e) =>
+                                            setMemberSearch(e.target.value)
+                                        }
+                                        placeholder="Filter members..."
+                                        aria-label="Filter members"
+                                        className="h-8 w-full rounded-lg border border-white/[0.1] bg-[#0D0D12] pl-8 pr-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-[#FBBF24] focus:outline-none focus:ring-2 focus:ring-[#FBBF24]/25"
+                                    />
+                                </div>
                             ) : null}
-                            <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
-                                {assignableMembers.length === 0 ? (
-                                    <p className="text-xs text-zinc-500">
-                                        No assignable members on this project
-                                        yet.
+
+                            <div className="max-h-48 space-y-1.5 overflow-y-auto pr-0.5">
+                                {filteredMembers.length === 0 ? (
+                                    <p className="rounded-lg border border-dashed border-white/10 px-3 py-3 text-center text-xs text-zinc-400">
+                                        {canModifyTask
+                                            ? 'No assignable members found.'
+                                            : 'Unassigned'}
                                     </p>
                                 ) : (
-                                    assignableMembers.map((m) => {
+                                    filteredMembers.map((m) => {
                                         const assigned = assigneeIds.includes(
                                             m.admin_user_id,
                                         );
@@ -1228,19 +1596,26 @@ export default function CardDetailModal({
                                                 key={m.admin_user_id}
                                                 type="button"
                                                 disabled={!canModifyTask}
+                                                aria-pressed={assigned}
                                                 onClick={() =>
                                                     toggleAssignee(
                                                         m.admin_user_id,
                                                     )
                                                 }
-                                                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition disabled:cursor-default ${
+                                                className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-2.5 py-2 text-left transition disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] ${
                                                     assigned
-                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/10'
-                                                        : 'border-white/5 bg-black/25 hover:border-white/15'
+                                                        ? 'border-[#FBBF24]/55 bg-[#FBBF24]/12'
+                                                        : 'border-white/[0.06] bg-[#0D0D12] hover:border-white/[0.16] hover:bg-white/[0.03]'
                                                 }`}
                                             >
-                                                <div className="flex min-w-0 items-center gap-2">
-                                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-white">
+                                                <div className="flex min-w-0 items-center gap-2.5">
+                                                    <span
+                                                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                                                            assigned
+                                                                ? 'bg-[#FBBF24] text-black'
+                                                                : 'bg-white/10 text-zinc-200'
+                                                        }`}
+                                                    >
                                                         {getInitials(m.name)}
                                                     </span>
                                                     <div className="min-w-0">
@@ -1248,15 +1623,26 @@ export default function CardDetailModal({
                                                             {m.name}
                                                         </p>
                                                         <span
-                                                            className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${getTitleBadgeClass(m.team_role, workspaceTitles)}`}
+                                                            className={`mt-0.5 inline-block rounded border px-1.5 py-px text-[10px] font-semibold leading-tight ${getTitleBadgeClass(m.team_role, workspaceTitles)}`}
                                                         >
                                                             {m.team_role}
                                                         </span>
                                                     </div>
                                                 </div>
-                                                {assigned ? (
-                                                    <span className="text-[10px] font-bold text-[#FBBF24]">
-                                                        ✓
+                                                {canModifyTask ? (
+                                                    <span
+                                                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                                                            assigned
+                                                                ? 'border-[#FBBF24] bg-[#FBBF24] text-black'
+                                                                : 'border-zinc-600'
+                                                        }`}
+                                                    >
+                                                        {assigned ? (
+                                                            <Check
+                                                                className="h-2.5 w-2.5"
+                                                                strokeWidth={3}
+                                                            />
+                                                        ) : null}
                                                     </span>
                                                 ) : null}
                                             </button>
@@ -1265,7 +1651,156 @@ export default function CardDetailModal({
                                 )}
                             </div>
                         </div>
-                    </div>
+
+                        {/* Labels */}
+                        <div className="border-t border-white/[0.07] pt-4">
+                            <span className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                                <Tag className="h-3.5 w-3.5 text-zinc-400" />
+                                Labels
+                            </span>
+                            {canModifyTask ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {LABEL_PRESETS.map((preset) => {
+                                        const active = labels.some(
+                                            (l) => l.name === preset.name,
+                                        );
+                                        return (
+                                            <button
+                                                key={preset.name}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() =>
+                                                    toggleLabel(preset)
+                                                }
+                                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] ${
+                                                    active
+                                                        ? LABEL_COLOR_CLASSES[
+                                                              preset.color
+                                                          ]
+                                                        : 'border-white/[0.1] bg-[#0D0D12] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                                                }`}
+                                            >
+                                                <span
+                                                    className={`h-1.5 w-1.5 rounded-full ${TITLE_COLOR_DOTS[preset.color] || 'bg-zinc-400'}`}
+                                                />
+                                                {preset.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : labels.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {labels.map((lbl) => (
+                                        <span
+                                            key={lbl.name}
+                                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${LABEL_COLOR_CLASSES[lbl.color] ?? 'border-white/15 bg-white/10 text-zinc-200'}`}
+                                        >
+                                            <span
+                                                className={`h-1.5 w-1.5 rounded-full ${TITLE_COLOR_DOTS[lbl.color] || 'bg-zinc-400'}`}
+                                            />
+                                            {lbl.name}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-xs text-zinc-500">
+                                    No labels
+                                </p>
+                            )}
+                        </div>
+                    </aside>
+                </div>
+            </div>
+
+            {/* Pinned Footer */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0B0B0F] px-5 py-3.5 sm:px-6">
+                <div className="flex flex-wrap items-center gap-2">
+                    {canModifyTask ? (
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setPendingDelete({
+                                    type: 'card',
+                                    message: `Delete task "${card.title}"? This action cannot be undone.`,
+                                })
+                            }
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete Task
+                        </button>
+                    ) : null}
+
+                    {showMemberGrab ? (
+                        <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={handleGrabTask}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 text-xs font-bold text-black shadow-[0_4px_16px_rgba(251,191,36,0.22)] transition hover:bg-[#FCD34D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] disabled:opacity-50"
+                        >
+                            <Hand className="h-3.5 w-3.5" />
+                            {listStage === 'revision'
+                                ? 'Resume Work (In Progress)'
+                                : 'Grab Task → In Progress'}
+                        </button>
+                    ) : null}
+
+                    {showMemberRelease ? (
+                        <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={handleReleaseTask}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-500/40 bg-zinc-700/30 px-3.5 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 disabled:opacity-50"
+                        >
+                            <Undo2 className="h-3.5 w-3.5" />
+                            Return to Task
+                        </button>
+                    ) : null}
+
+                    {showMemberSubmit ? (
+                        <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => {
+                                onClose();
+                                onOpenSubmitModal?.(card);
+                            }}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-500 px-4 text-xs font-bold text-black transition hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-50"
+                        >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Submit for Checking
+                        </button>
+                    ) : null}
+                </div>
+
+                <div className="ml-auto flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="inline-flex h-9 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-4 text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.1] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24]"
+                    >
+                        Close
+                    </button>
+                    {canModifyTask ? (
+                        <button
+                            type="button"
+                            onClick={handleSave}
+                            disabled={saving || !title.trim()}
+                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 text-xs font-bold text-black shadow-[0_4px_16px_rgba(251,191,36,0.22)] transition hover:bg-[#FCD34D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FBBF24] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+                        >
+                            {saving ? (
+                                <>
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    <span>Saving...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Save className="h-3.5 w-3.5" />
+                                    <span>Save Changes</span>
+                                </>
+                            )}
+                        </button>
+                    ) : null}
                 </div>
             </div>
 
