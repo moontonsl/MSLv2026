@@ -73,6 +73,7 @@ export default function WorkspaceBoard({
     accessRoles = [],
     coverThemes = [],
     currentAdminId = null,
+    currentActor = null,
     apiBase: initialApiBase = null,
 }) {
     const { auth } = usePage().props;
@@ -746,6 +747,22 @@ export default function WorkspaceBoard({
                                     <Settings className="h-3.5 w-3.5" />
                                     Settings
                                 </button>
+                            ) : null}
+
+                            {currentActor ? (
+                                <div className="flex items-center gap-2.5 border-l border-white/15 pl-3">
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#FBBF24]/40 bg-[#FBBF24]/15 text-xs font-bold text-[#FBBF24]">
+                                        {getInitials(currentActor.name)}
+                                    </span>
+                                    <div className="min-w-0 leading-tight">
+                                        <p className="max-w-[160px] truncate text-xs font-bold text-white">
+                                            {currentActor.name}
+                                        </p>
+                                        <p className="max-w-[160px] truncate text-[10px] font-semibold text-[#FBBF24]">
+                                            {currentActor.role}
+                                        </p>
+                                    </div>
+                                </div>
                             ) : null}
                         </div>
                     </div>

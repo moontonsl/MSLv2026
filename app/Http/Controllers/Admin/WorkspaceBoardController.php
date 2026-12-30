@@ -184,6 +184,19 @@ class WorkspaceBoardController extends Controller
         $isPortalRoute = str_starts_with(trim($request->path(), '/'), 'team-workspace');
         $apiBase = ($isPortalRoute ? '/team-workspace' : '/admin/workspaces') . "/{$workspace->id}/boards/{$board->id}";
 
+        $wsMembership = $workspace->members->firstWhere('admin_user_id', $admin->id);
+        $boardMembership = $board->members->firstWhere('admin_user_id', $admin->id);
+
+        if ($admin->isSuperAdmin()) {
+            $actorRoleLabel = 'Super Admin';
+        } elseif ($board->isTeamLeader($admin) || ($wsMembership && $wsMembership->is_team_leader)) {
+            $actorRoleLabel = Workspace::TEAM_LEADER_TITLE;
+        } else {
+            $actorRoleLabel = $boardMembership?->team_role
+                ?: $wsMembership?->team_role
+                ?: 'Member';
+        }
+
         return Inertia::render('Admin/Workspace/Board', [
             'workspace' => [
                 'id' => $workspace->id,
@@ -228,6 +241,12 @@ class WorkspaceBoardController extends Controller
             'coverThemes' => WorkspaceBoard::COVER_THEMES,
             'priorities' => WorkspaceCard::PRIORITIES,
             'currentAdminId' => $admin->id,
+            'currentActor' => [
+                'id' => $admin->id,
+                'name' => $admin->name,
+                'email' => $admin->email,
+                'role' => $actorRoleLabel,
+            ],
             'apiBase' => $apiBase,
         ]);
     }
