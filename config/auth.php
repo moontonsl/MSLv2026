@@ -140,4 +140,16 @@ return [
 
     'email_verification_enabled' => env('MAIL_VERIFICATION_ENABLED', env('ENABLE_EMAIL_VERIFICATION', true)),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Bypass Gate Password
+    |--------------------------------------------------------------------------
+    |
+    | Set BYPASS_GATE_PASSWORD in .env to enable /bypass-gate access.
+    | When empty in non-local environments, bypass gate login is disabled.
+    |
+    */
+
+    'bypass_gate_password' => env('BYPASS_GATE_PASSWORD'),
+
 ];

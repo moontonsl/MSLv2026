@@ -127,17 +127,38 @@ const Step1BasicDetails = React.forwardRef(function Step1BasicDetails(
             return null;
         }
 
+        let yearNum, monthNum, dayNum;
         if (value.includes('/')) {
-            const [month, day, year] = value.split('/');
-
-            if (!month || !day || !year) {
+            const parts = value.split('/');
+            if (parts.length !== 3 || parts[0].length !== 2 || parts[1].length !== 2 || parts[2].length !== 4) {
                 return null;
             }
-
-            return new Date(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T00:00:00`);
+            [monthNum, dayNum, yearNum] = parts.map(Number);
+        } else if (value.includes('-')) {
+            const parts = value.split('-');
+            if (parts.length !== 3) {
+                return null;
+            }
+            [yearNum, monthNum, dayNum] = parts.map(Number);
+        } else {
+            return null;
         }
 
-        return new Date(`${value}T00:00:00`);
+        if (!yearNum || !monthNum || !dayNum || monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) {
+            return null;
+        }
+
+        const parsed = new Date(yearNum, monthNum - 1, dayNum);
+        if (
+            Number.isNaN(parsed.getTime()) ||
+            parsed.getFullYear() !== yearNum ||
+            parsed.getMonth() !== monthNum - 1 ||
+            parsed.getDate() !== dayNum
+        ) {
+            return null;
+        }
+
+        return parsed;
     };
 
     const validateBirthdayValue = (value) => {
@@ -232,7 +253,11 @@ const Step1BasicDetails = React.forwardRef(function Step1BasicDetails(
     };
 
     const handleContactChange = (e) => {
-        const normalizedValue = e.target.value.replace(/\D/g, '').slice(0, 11);
+        let digits = e.target.value.replace(/\D/g, '');
+        if (digits.startsWith('639') && digits.length >= 12) {
+            digits = digits.slice(2);
+        }
+        const normalizedValue = digits.slice(0, 11);
 
         handleInputChange({
             target: {
@@ -250,12 +275,6 @@ const Step1BasicDetails = React.forwardRef(function Step1BasicDetails(
     const displayedContactNo = data.contactNo?.length > 1 && data.contactNo.startsWith('0')
         ? data.contactNo.slice(1)
         : data.contactNo;
-
-    React.useEffect(() => {
-        if (!validationTrigger) return;
-
-        validateBirthdayValue(data.birthday);
-    }, [validationTrigger]);
 
     React.useEffect(() => {
         if (!validationTrigger) {
@@ -468,7 +487,21 @@ const Step1BasicDetails = React.forwardRef(function Step1BasicDetails(
                         <button
                             type="button"
                             className="absolute right-3 top-1/2 -translate-y-1/2 z-20 cursor-pointer p-1 active:opacity-50"
-                            onClick={() => hiddenDateInputRef.current?.showPicker()}
+                            onClick={() => {
+                                const input = hiddenDateInputRef.current;
+                                if (!input) return;
+                                try {
+                                    if (typeof input.showPicker === 'function') {
+                                        input.showPicker();
+                                    } else {
+                                        input.focus();
+                                        input.click();
+                                    }
+                                } catch {
+                                    input.focus();
+                                    input.click();
+                                }
+                            }}
                         >
                             <CalendarDays className="h-5 w-5 text-gray-400 hover:text-white" />
                         </button>

@@ -17,7 +17,7 @@ import Step4AccountCredentials from './components/College/Step4AccountCredential
 
 const initialFormData = {
     // Step 1
-    firstName: '', lastName: '', suffix: 'N/A', birthday: '', age: 0, gender: '', contactNo: '', facebookLink: '', referralCode: '',
+    firstName: '', lastName: '', suffix: 'N/A', birthday: '', age: '', gender: '', contactNo: '', facebookLink: '', referralCode: '',
     // Step 2
     yearLevel: '', university: '', island: '', region: '', studentId: '', course: '', proofOfEnrollment: null,
     // Step 3
@@ -105,17 +105,11 @@ const CollegeRegister = () => {
         e.preventDefault();
 
         if (currentStep === 4) {
-            const isStep4Valid = handleFinalStep4Submit();
-            if (!isStep4Valid) {
-                return;
-            }
+            handleFinalStep4Submit();
             return;
         }
 
-        if (!isFormValid(currentStep)) return;
-
-        setErrorMessage("");
-        setSuccessMessage("");
+        handleNext();
     };
 
     const handleFinalStep4Submit = async () => {
@@ -134,7 +128,11 @@ const CollegeRegister = () => {
             const payload = new FormData();
             Object.entries(data).forEach(([key, value]) => {
                 if (value !== null && value !== undefined) {
-                    payload.append(key, value);
+                    if (key === 'email' && typeof value === 'string') {
+                        payload.append(key, value.trim().toLowerCase());
+                    } else {
+                        payload.append(key, value);
+                    }
                 }
             });
             payload.append('division', 'college');
@@ -153,8 +151,11 @@ const CollegeRegister = () => {
                 return false;
             }
         } catch (error) {
-            const message = error.response?.data?.message || 
-                (error.response?.data?.errors ? Object.values(error.response.data.errors).flat()[0] : null) || 
+            const firstFieldError = error.response?.data?.errors
+                ? Object.values(error.response.data.errors).flat()[0]
+                : null;
+            const message = firstFieldError ||
+                error.response?.data?.message ||
                 'An error occurred during registration. Please check your inputs and try again.';
             setErrorMessage(message);
             return false;

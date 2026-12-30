@@ -9,7 +9,6 @@ const allowedFileTypes = [
     'image/jpeg',
     'image/jpg',
     'image/png',
-    'image/gif',
 ];
 
 export const PH_REGIONS = [
@@ -28,7 +27,7 @@ export const PH_REGIONS = [
     { code: 'Region X', name: 'Region X (Northern Mindanao)', island: 'Mindanao' },
     { code: 'Region XI', name: 'Region XI (Davao Region)', island: 'Mindanao' },
     { code: 'Region XII', name: 'Region XII (SOCCSKSARGEN)', island: 'Mindanao' },
-    { code: 'Region XIII', name: 'Region XIII (Caraga)', island: 'Mindanao' },
+    { code: 'CARAGA', name: 'Region XIII (Caraga)', island: 'Mindanao' },
     { code: 'BARMM', name: 'BARMM (Bangsamoro)', island: 'Mindanao' },
 ];
 
@@ -144,7 +143,7 @@ const Step2EducationDetails = React.forwardRef(function Step2EducationDetails(
         if (!allowedFileTypes.includes(file.type)) {
             setFieldError(
                 'proofOfEnrollment',
-                'File must be PDF, JPG, JPEG, PNG, or GIF.'
+                'File must be PDF, JPG, JPEG, or PNG.'
             );
             return false;
         }
@@ -711,7 +710,7 @@ const Step2EducationDetails = React.forwardRef(function Step2EducationDetails(
                         ref={fileInputRef}
                         type="file"
                         name="proofOfEnrollment"
-                        accept=".pdf,.jpg,.jpeg,.png,.gif,application/pdf,image/jpeg,image/png,image/gif"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                         onChange={handleFileChange}
                         className="hidden"
                         id="proofOfEnrollment"
@@ -729,7 +728,7 @@ const Step2EducationDetails = React.forwardRef(function Step2EducationDetails(
                         <span className="truncate text-gray-300">
                             {data.proofOfEnrollment?.name
                                 ? `Selected File : ${data.proofOfEnrollment.name}`
-                                : 'Upload PDF, JPG, JPEG, PNG, or GIF'}
+                                : 'Upload PDF, JPG, JPEG, or PNG'}
                         </span>
                         <span className="flex shrink-0 items-center gap-2">
                             <span className="group relative inline-flex text-gray-500 transition hover:text-brand-500 focus-within:text-brand-500">

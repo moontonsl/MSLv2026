@@ -204,7 +204,12 @@ const Step4AccountCredentials = React.forwardRef(function Step4AccountCredential
     };
 
     const handleEmailChange = (e) => {
-        handleInputChange(e);
+        handleInputChange({
+            target: {
+                name: 'email',
+                value: e.target.value.replace(/\s/g, '').toLowerCase(),
+            },
+        });
         if (e.target.value) {
             clearFieldError('email');
         }
@@ -213,8 +218,20 @@ const Step4AccountCredentials = React.forwardRef(function Step4AccountCredential
     };
 
     const handleRequestCode = async () => {
-        if (!validateField('email', data.email, true)) {
+        const normalizedEmail = (data.email || '').trim().toLowerCase();
+        if (!normalizedEmail) {
+            setFieldError('email', 'Email Address is required.', true);
+            setCodeMessage({ type: 'error', text: 'Email Address is required.' });
             return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            setFieldError('email', 'Enter a valid email address.', true);
+            setCodeMessage({ type: 'error', text: 'Enter a valid email address.' });
+            return;
+        }
+
+        if (normalizedEmail !== data.email) {
+            handleInputChange({ target: { name: 'email', value: normalizedEmail } });
         }
 
         setSendingCode(true);
@@ -222,7 +239,7 @@ const Step4AccountCredentials = React.forwardRef(function Step4AccountCredential
 
         try {
             const response = await axios.post(route('email.send-code'), {
-                email: data.email.trim(),
+                email: normalizedEmail,
             });
 
             const resData = response.data || {};
@@ -440,8 +457,9 @@ const Step4AccountCredentials = React.forwardRef(function Step4AccountCredential
                         <p className="mt-1 text-xs text-green-400">
                             Verification code requested. Check your email to continue.
                         </p>
-                    ) : null}
-                    {renderFieldError('email')}
+                    ) : (
+                        renderFieldError('email')
+                    )}
                 </div>
 
                 <div className="w-full md:w-1/4 md:pt-[31px]">
@@ -506,9 +524,25 @@ const Step4AccountCredentials = React.forwardRef(function Step4AccountCredential
                     />
                     <span>
                         I agree with the MSL{' '}
-                        <button type="button" className="text-yellow-400 hover:underline">
-                            Terms and Conditions and Privacy Policy
-                        </button>
+                        <a
+                            href="/TermsAndConditions"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-yellow-400 hover:underline"
+                        >
+                            Terms and Conditions
+                        </a>{' '}
+                        and{' '}
+                        <a
+                            href="/PrivacyPolicy"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-yellow-400 hover:underline"
+                        >
+                            Privacy Policy
+                        </a>
                     </span>
                 </label>
             </div>

@@ -290,7 +290,7 @@ class StudentPortalController extends Controller
         }
 
         try {
-            if (session('mlbb_bypass', false) || $validated['ml_vc'] === '0011') {
+            if (session('mlbb_bypass', false) || (app()->environment('local') && $validated['ml_vc'] === '0011')) {
                 $profile = [
                     'name' => $user->ml_ign ?: 'Player_' . $roleId,
                     'avatar' => $user->ml_avatar ?: '1',

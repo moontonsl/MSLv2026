@@ -16,9 +16,14 @@ class MLBBVerificationController extends Controller
      */
     public function sendCode(Request $request, MLBBService $mlbbService)
     {
+        $request->merge([
+            'role_id' => trim((string) $request->input('role_id', '')),
+            'zone_id' => trim((string) $request->input('zone_id', '')),
+        ]);
+
         $request->validate([
-            'role_id' => 'required|string',
-            'zone_id' => 'required|string',
+            'role_id' => 'required|string|max:50',
+            'zone_id' => 'required|string|max:50',
         ]);
 
         if (session('mlbb_bypass', false)) {
@@ -47,7 +52,8 @@ class MLBBVerificationController extends Controller
         }
 
         try {
-            if ($request->role_id !== '0011') {
+            $allowLocalShortcut = app()->environment('local') && $request->role_id === '0011';
+            if (!$allowLocalShortcut) {
                 $mlbbService->sendVerificationCode($request->role_id, $request->zone_id);
             }
 
@@ -71,10 +77,16 @@ class MLBBVerificationController extends Controller
      */
     public function verifyCode(Request $request, MLBBService $mlbbService)
     {
+        $request->merge([
+            'role_id' => trim((string) $request->input('role_id', '')),
+            'zone_id' => trim((string) $request->input('zone_id', '')),
+            'ml_vc' => trim((string) $request->input('ml_vc', '')),
+        ]);
+
         $request->validate([
-            'role_id' => 'required|string',
-            'zone_id' => 'required|string',
-            'ml_vc' => 'required|string',
+            'role_id' => 'required|string|max:50',
+            'zone_id' => 'required|string|max:50',
+            'ml_vc' => 'required|string|max:32',
         ]);
 
         if (session('mlbb_bypass', false)) {
@@ -87,7 +99,7 @@ class MLBBVerificationController extends Controller
                     'ml_avatar' => '1',
                     'ml_level' => 30,
                     'ml_rank' => 'Mythic',
-                    'ml_rank_level' => 1,
+                    'ml_rank_level' => 27,
                 ]
             ]);
 
@@ -99,7 +111,7 @@ class MLBBVerificationController extends Controller
                     'avatar' => '1',
                     'level' => 30,
                     'rank' => 'Mythic',
-                    'rank_level' => 1,
+                    'rank_level' => 27,
                 ],
             ]);
         }
@@ -113,40 +125,50 @@ class MLBBVerificationController extends Controller
         }
 
         try {
-            if ($request->ml_vc === '0011') {
+            if (app()->environment('local') && $request->ml_vc === '0011') {
                 $profile = [
                     'name' => 'BypassedPlayer',
                     'avatar' => '1',
                     'level' => 30,
                     'rank' => 'Mythic',
-                    'rank_level' => 1,
+                    'rank_level' => 27,
                 ];
             } else {
                 // Verify code and get JWT
                 $jwt = $mlbbService->verifyAndLogin($request->role_id, $request->zone_id, $request->ml_vc);
-                
+
                 // Get profile details
                 $profile = $mlbbService->getProfile($jwt);
             }
 
-            $rankName = $profile['rank'] ?? '';
-            if (empty($rankName) && isset($profile['rank_level'])) {
-                $rankName = $mlbbService->resolveRankName($profile['rank_level']);
+            if (!is_array($profile)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Mobile Legends did not return profile data. Please try again.',
+                ], 422);
             }
 
-            $rawAvatar = $mlbbService->extractAvatar(is_array($profile) ? $profile : null);
-            $cachedAvatar = $mlbbService->cacheAvatarLocally($rawAvatar, (string) $request->role_id) ?? '';
+            $level = isset($profile['level']) && is_numeric($profile['level']) ? (int) $profile['level'] : null;
+            $rankLevel = isset($profile['rank_level']) && is_numeric($profile['rank_level']) ? (int) $profile['rank_level'] : null;
+
+            $rankName = trim((string) ($profile['rank'] ?? ''));
+            if ($rankName === '' && $rankLevel !== null) {
+                $rankName = $mlbbService->resolveRankName($rankLevel);
+            }
+
+            $rawAvatar = $mlbbService->extractAvatar($profile);
+            $cachedAvatar = $mlbbService->cacheAvatarLocally($rawAvatar, (string) $request->role_id);
 
             // Save verified profile in session
             session([
                 'verified_mlbb_profile' => [
                     'ml_id' => $request->role_id,
                     'ml_server' => $request->zone_id,
-                    'ml_ign' => $profile['name'] ?? '',
+                    'ml_ign' => (string) ($profile['name'] ?? ''),
                     'ml_avatar' => $cachedAvatar,
-                    'ml_level' => $profile['level'] ?? '',
+                    'ml_level' => $level,
                     'ml_rank' => $rankName,
-                    'ml_rank_level' => $profile['rank_level'] ?? '',
+                    'ml_rank_level' => $rankLevel,
                 ]
             ]);
 
@@ -154,11 +176,11 @@ class MLBBVerificationController extends Controller
                 'success' => true,
                 'message' => 'Verification successful.',
                 'profile' => [
-                    'ign' => $profile['name'] ?? '',
-                    'avatar' => $cachedAvatar,
-                    'level' => $profile['level'] ?? '',
+                    'ign' => (string) ($profile['name'] ?? ''),
+                    'avatar' => $cachedAvatar ?? '',
+                    'level' => $level,
                     'rank' => $rankName,
-                    'rank_level' => $profile['rank_level'] ?? '',
+                    'rank_level' => $rankLevel,
                 ],
             ]);
         } catch (Exception $e) {
@@ -167,33 +189,5 @@ class MLBBVerificationController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
-    }
-
-    /**
-     * Resolve rank name from rank_level.
-     */
-    private function resolveRankName($rankLevel)
-    {
-        $rankLevel = (int) $rankLevel;
-
-        if ($rankLevel >= 100) {
-            if ($rankLevel >= 200) {
-                return 'Mythical Immortal';
-            } elseif ($rankLevel >= 150) {
-                return 'Mythical Glory';
-            } elseif ($rankLevel >= 125) {
-                return 'Mythical Honor';
-            } else {
-                return 'Mythic';
-            }
-        }
-
-        if ($rankLevel >= 27) return 'Mythic';
-        if ($rankLevel >= 22) return 'Legend';
-        if ($rankLevel >= 17) return 'Epic';
-        if ($rankLevel >= 12) return 'Grandmaster';
-        if ($rankLevel >= 8) return 'Master';
-        if ($rankLevel >= 4) return 'Elite';
-        return 'Warrior';
     }
 }

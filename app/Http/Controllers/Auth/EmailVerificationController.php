@@ -18,6 +18,10 @@ class EmailVerificationController extends Controller
      */
     public function sendCode(Request $request)
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $request->validate([
             'email' => 'required|string|lowercase|email|max:255',
         ]);
@@ -27,13 +31,23 @@ class EmailVerificationController extends Controller
             FILTER_VALIDATE_BOOLEAN
         );
 
+        $email = $request->email;
+
+        // Strict unique constraint (case-insensitive): check if the email is already registered
+        if (User::whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This email address is already registered.',
+            ], 422);
+        }
+
         if (!$verificationEnabled || session('mlbb_bypass', false)) {
             session([
                 'email_verification_code' => '123456',
-                'email_verification_email' => $request->email,
+                'email_verification_email' => $email,
                 'email_verification_expires_at' => now()->addMinutes(60),
                 'email_verification_verified' => true,
-                'email_verification_verified_email' => $request->email,
+                'email_verification_verified_email' => $email,
             ]);
             return response()->json([
                 'success' => true,
@@ -41,16 +55,6 @@ class EmailVerificationController extends Controller
                 'mock_code' => '123456',
                 'message' => 'Email verification is currently OFF. (Bypass code 123456 auto-applied).',
             ]);
-        }
-
-        $email = $request->email;
-
-        // Strict unique constraint: check if the email is already registered
-        if (User::where('email', $email)->exists()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'This email address is already registered.',
-            ], 422);
         }
 
         // Hourly limit: max 5 requests per email within 1 hour
@@ -76,17 +80,19 @@ class EmailVerificationController extends Controller
 
         try {
             // Generate random 6-digit verification code
-            $code = strval(rand(100000, 999999));
+            $code = strval(random_int(100000, 999999));
 
             // Store in session
             session([
                 'email_verification_code' => $code,
                 'email_verification_email' => $email,
                 'email_verification_expires_at' => now()->addMinutes(10),
+                'email_verification_verified' => false,
+                'email_verification_verified_email' => null,
             ]);
 
-            // Send verification email (bypass for bypass emails)
-            if (!str_contains(strtolower($email), 'bypass')) {
+            // Send verification email (only allow "bypass" email shortcut in local env)
+            if (!(app()->environment('local') && str_contains($email, 'bypass'))) {
                 Mail::to($email)->send(new RegistrationVerificationMail($code));
             }
 
@@ -125,6 +131,11 @@ class EmailVerificationController extends Controller
      */
     public function verifyCode(Request $request)
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+            'code' => trim((string) $request->input('code', '')),
+        ]);
+
         $request->validate([
             'email' => 'required|string|lowercase|email|max:255',
             'code' => 'required|string|size:6',
@@ -135,10 +146,13 @@ class EmailVerificationController extends Controller
             FILTER_VALIDATE_BOOLEAN
         );
 
+        $email = $request->email;
+        $code = $request->code;
+
         if (!$verificationEnabled || session('mlbb_bypass', false)) {
             session([
                 'email_verification_verified' => true,
-                'email_verification_verified_email' => $request->email,
+                'email_verification_verified_email' => $email,
             ]);
 
             return response()->json([
@@ -147,11 +161,7 @@ class EmailVerificationController extends Controller
             ]);
         }
 
-        $email = $request->email;
-        $code = $request->code;
-
-        if ($code === '000011' || $code === '123456') {
-            // Store verification status in session
+        if (app()->environment('local') && ($code === '000011' || $code === '123456')) {
             session([
                 'email_verification_verified' => true,
                 'email_verification_verified_email' => $email,
@@ -164,15 +174,15 @@ class EmailVerificationController extends Controller
         }
 
         $storedCode = session('email_verification_code');
-        $storedEmail = session('email_verification_email');
+        $storedEmail = strtolower((string) session('email_verification_email', ''));
         $storedExpiry = session('email_verification_expires_at');
 
         if (
             !$storedCode ||
-            !$storedEmail ||
+            $storedEmail === '' ||
             !$storedExpiry ||
             $storedEmail !== $email ||
-            $storedCode !== $code ||
+            !hash_equals((string) $storedCode, $code) ||
             now()->greaterThan($storedExpiry)
         ) {
             return response()->json([

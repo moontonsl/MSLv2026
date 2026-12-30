@@ -45,6 +45,7 @@ class User extends Authenticatable
         'gender',
         'contact_number',
         'facebook_link',
+        'referral_code',
         // Academic details
         'course',
         'university',

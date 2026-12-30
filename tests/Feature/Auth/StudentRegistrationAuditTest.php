@@ -218,4 +218,130 @@ class StudentRegistrationAuditTest extends TestCase
         $this->actingAs($user)->get('/AccountCreation/SHS')
             ->assertRedirect();
     }
+
+    public function test_registration_normalizes_email_phone_facebook_gender_region_and_saves_referral_code(): void
+    {
+        $data = $this->validRegistrationData([
+            'email' => 'Juan.DelaCruz@Example.COM',
+            'gender' => 'Male',
+            'contactNo' => '+639171234567',
+            'facebookLink' => 'facebook.com/juandelacruz',
+            'region' => 'Region XIII',
+            'referralCode' => 'DAKI2026',
+            'birthday' => '06/19/2004',
+            'level' => '',
+            'rankLevel' => '',
+            'username' => 'juan2026',
+            'userId' => '444555666',
+        ]);
+
+        $response = $this->withSession([
+            'mlbb_bypass' => true,
+            'verified_mlbb_profile' => [
+                'ml_id' => '444555666',
+                'ml_level' => '',
+                'ml_rank_level' => '',
+            ],
+        ])->postJson(route('account.creation.register'), $data);
+
+        $response->assertOk()->assertJson(['success' => true]);
+
+        $this->assertDatabaseHas('users', [
+            'username' => 'juan2026',
+            'email' => 'juan.delacruz@example.com',
+            'gender' => 'male',
+            'contact_number' => '09171234567',
+            'facebook_link' => 'https://facebook.com/juandelacruz',
+            'region' => 'CARAGA',
+            'referral_code' => 'DAKI2026',
+            'birthday' => '2004-06-19',
+            'ml_level' => null,
+            'ml_rank_level' => null,
+        ]);
+    }
+
+    public function test_rejects_rollover_invalid_birthday_and_underage(): void
+    {
+        $rollover = $this->validRegistrationData([
+            'birthday' => '02/31/2004',
+            'username' => 'badbday1',
+            'email' => 'badbday1@example.com',
+            'userId' => '111222331',
+        ]);
+
+        $this->withSession(['mlbb_bypass' => true])
+            ->postJson(route('account.creation.register'), $rollover)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['birthday']);
+
+        $underage = $this->validRegistrationData([
+            'birthday' => now()->subYears(10)->format('m/d/Y'),
+            'age' => 10,
+            'username' => 'underage1',
+            'email' => 'underage1@example.com',
+            'userId' => '111222332',
+        ]);
+
+        $this->withSession(['mlbb_bypass' => true])
+            ->postJson(route('account.creation.register'), $underage)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['age']);
+    }
+
+    public function test_hardcoded_otp_bypass_codes_do_not_work_in_production_env(): void
+    {
+        // Note: PHPUnit runs in APP_ENV=testing (not local), which matches production security behavior.
+        config(['auth.email_verification_enabled' => true]);
+
+        $this->postJson(route('email.verify-code'), [
+            'email' => 'prodcheck@example.com',
+            'code' => '123456',
+        ])->assertStatus(422);
+
+        $this->postJson(route('email.verify-code'), [
+            'email' => 'prodcheck@example.com',
+            'code' => '000011',
+        ])->assertStatus(422);
+
+        $data = $this->validRegistrationData([
+            'email' => 'prodcheck@example.com',
+            'captcha' => '123456',
+            'username' => 'prodcheck1',
+            'userId' => '777888999',
+        ]);
+
+        $this->withSession([
+            'verified_mlbb_profile' => ['ml_id' => '777888999'],
+        ])->postJson(route('account.creation.register'), $data)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['captcha']);
+    }
+
+    public function test_bypass_gate_uses_configured_env_password_and_disables_when_empty(): void
+    {
+        config(['auth.bypass_gate_password' => '']);
+
+        $this->post(route('bypass.gate.login'), ['password' => 'wallersam'])
+            ->assertSessionHas('error', 'Bypass gate is disabled in this environment.');
+
+        config(['auth.bypass_gate_password' => 'custom-secret-key']);
+
+        $this->post(route('bypass.gate.login'), ['password' => 'wrong'])
+            ->assertSessionHas('error', 'Invalid password.');
+
+        $this->post(route('bypass.gate.login'), ['password' => 'custom-secret-key'])
+            ->assertSessionHas('bypass_gate_auth', true);
+    }
+
+    public function test_email_send_code_accepts_capitalized_email_and_detects_case_insensitive_duplicate(): void
+    {
+        config(['auth.email_verification_enabled' => true]);
+
+        User::factory()->create(['email' => 'ExistingUser@Example.com']);
+
+        $this->postJson(route('email.send-code'), [
+            'email' => 'EXISTINGUSER@example.com',
+        ])->assertStatus(422)
+            ->assertJson(['message' => 'This email address is already registered.']);
+    }
 }

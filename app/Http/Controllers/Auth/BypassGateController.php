@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Inertia;
 use Inertia\Response;
 use Illuminate\Http\RedirectResponse;
@@ -32,11 +33,24 @@ class BypassGateController extends Controller
             'password' => 'required|string',
         ]);
 
-        if ($request->password === 'wallersam') {
+        $configuredPassword = (string) config('auth.bypass_gate_password', '');
+        if ($configuredPassword === '') {
+            return back()->with('error', 'Bypass gate is disabled in this environment.');
+        }
+
+        $key = 'bypass-gate-login:' . $request->ip();
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            $seconds = RateLimiter::availableIn($key);
+            return back()->with('error', "Too many attempts. Try again in {$seconds} seconds.");
+        }
+
+        if (hash_equals($configuredPassword, (string) $request->password)) {
+            RateLimiter::clear($key);
             session(['bypass_gate_auth' => true]);
             return back()->with('success', 'Access granted.');
         }
 
+        RateLimiter::hit($key, 300);
         return back()->with('error', 'Invalid password.');
     }
 

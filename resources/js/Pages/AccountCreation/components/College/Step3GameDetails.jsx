@@ -1,4 +1,5 @@
 import React from 'react';
+import axios from 'axios';
 import { usePage } from '@inertiajs/react';
 import styles from '../../register.module.scss';
 import { ChevronDown, Search, X, Gamepad2, AlertTriangle, CheckCircle2 } from 'lucide-react';
@@ -233,12 +234,13 @@ const Step3GameDetails = React.forwardRef(function Step3GameDetails(
     );
 
     const handleVerificationContinue = () => {
-        handleInputChange({ target: { name: 'userId', value: mlbbVerificationSample.userId } });
+        const randomBypassId = String(Math.floor(100000000 + Math.random() * 899999999));
+        handleInputChange({ target: { name: 'userId', value: randomBypassId } });
         handleInputChange({ target: { name: 'serverId', value: mlbbVerificationSample.serverId } });
         handleInputChange({ target: { name: 'ign', value: mlbbVerificationSample.ign } });
-        if (mlbbVerificationSample.rank) {
-            handleInputChange({ target: { name: 'rank', value: mlbbVerificationSample.rank } });
-        }
+        handleInputChange({ target: { name: 'rank', value: mlbbVerificationSample.rank || 'Mythic' } });
+        handleInputChange({ target: { name: 'level', value: 30 } });
+        handleInputChange({ target: { name: 'rankLevel', value: 27 } });
         clearFieldError('userId');
         clearFieldError('serverId');
         clearFieldError('ign');
@@ -250,17 +252,21 @@ const Step3GameDetails = React.forwardRef(function Step3GameDetails(
             e.preventDefault();
             e.stopPropagation();
         }
-        if (!mlId || !mlServer) {
+        const trimmedId = mlId.trim();
+        const trimmedServer = mlServer.trim();
+        if (!trimmedId || !trimmedServer) {
             setVerificationError('Please enter both User ID and Server ID.');
             return;
         }
 
+        setMlId(trimmedId);
+        setMlServer(trimmedServer);
         setVerificationLoading(true);
         setVerificationError('');
         try {
             const response = await axios.post(route('mlbb.send-vc'), {
-                role_id: mlId,
-                zone_id: mlServer,
+                role_id: trimmedId,
+                zone_id: trimmedServer,
             });
             if (response.data.success) {
                 setVerificationStep(2);
@@ -280,7 +286,10 @@ const Step3GameDetails = React.forwardRef(function Step3GameDetails(
             e.preventDefault();
             e.stopPropagation();
         }
-        if (!otp) {
+        const trimmedId = mlId.trim();
+        const trimmedServer = mlServer.trim();
+        const trimmedOtp = otp.trim();
+        if (!trimmedOtp) {
             setVerificationError('Please enter the verification code.');
             return;
         }
@@ -289,21 +298,21 @@ const Step3GameDetails = React.forwardRef(function Step3GameDetails(
         setVerificationError('');
         try {
             const response = await axios.post(route('mlbb.verify-vc'), {
-                role_id: mlId,
-                zone_id: mlServer,
-                ml_vc: otp,
+                role_id: trimmedId,
+                zone_id: trimmedServer,
+                ml_vc: trimmedOtp,
             });
             if (response.data.success) {
                 const profile = response.data.profile;
-                handleInputChange({ target: { name: 'userId', value: mlId } });
-                handleInputChange({ target: { name: 'serverId', value: mlServer } });
+                handleInputChange({ target: { name: 'userId', value: trimmedId } });
+                handleInputChange({ target: { name: 'serverId', value: trimmedServer } });
                 handleInputChange({ target: { name: 'ign', value: profile.ign } });
                 if (profile.rank) {
                     handleInputChange({ target: { name: 'rank', value: profile.rank } });
                 }
                 handleInputChange({ target: { name: 'avatar', value: profile.avatar || '' } });
-                handleInputChange({ target: { name: 'level', value: profile.level || '' } });
-                handleInputChange({ target: { name: 'rankLevel', value: profile.rank_level || '' } });
+                handleInputChange({ target: { name: 'level', value: profile.level ?? '' } });
+                handleInputChange({ target: { name: 'rankLevel', value: profile.rank_level ?? '' } });
                 clearFieldError('userId');
                 clearFieldError('serverId');
                 clearFieldError('ign');

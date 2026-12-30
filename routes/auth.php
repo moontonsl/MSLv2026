@@ -15,7 +15,6 @@ Route::middleware('guest')->group(function () {
     Route::get('Register', [RegisteredUserController::class, 'create'])
         ->name('register');
 
-    Route::post('Register', [RegisteredUserController::class, 'store']);
     Route::post('account-creation/register', [RegisteredUserController::class, 'registerStudent'])
         ->name('account.creation.register');
 
