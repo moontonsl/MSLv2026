@@ -49,6 +49,7 @@ export default function WorkspaceIndex({
     const [boardModalWorkspace, setBoardModalWorkspace] = useState(null);
     const [membersModalWorkspace, setMembersModalWorkspace] = useState(null);
     const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState(null);
+    const [pendingDelete, setPendingDelete] = useState(null);
 
     // Create Department form + combobox state
     const [selectedCreateLeader, setSelectedCreateLeader] = useState(null);
@@ -272,6 +273,19 @@ export default function WorkspaceIndex({
         router.delete(`/admin/workspaces/${wsId}/members/${memberId}`, {
             preserveScroll: true,
         });
+    };
+
+    const handleConfirmPendingDelete = () => {
+        if (!pendingDelete) return;
+        const target = pendingDelete;
+        setPendingDelete(null);
+        if (target.type === 'team_leader') {
+            handleRemoveTeamLeader();
+        } else if (target.type === 'title') {
+            handleDeleteTitle(target.titleId);
+        } else if (target.type === 'member') {
+            handleRemoveMember(target.wsId, target.memberId);
+        }
     };
 
     const handleToggleStar = (e, board) => {
@@ -958,7 +972,12 @@ export default function WorkspaceIndex({
                                         <button
                                             type="button"
                                             disabled={leaderSubmitting}
-                                            onClick={handleRemoveTeamLeader}
+                                            onClick={() =>
+                                                setPendingDelete({
+                                                    type: 'team_leader',
+                                                    message: `Remove "${activeMembersWorkspace.team_leader.name}" as Team Leader of ${activeMembersWorkspace.name}?`,
+                                                })
+                                            }
                                             className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                                         >
                                             Remove
@@ -1034,7 +1053,11 @@ export default function WorkspaceIndex({
                                                 <button
                                                     type="button"
                                                     onClick={() =>
-                                                        handleDeleteTitle(t.id)
+                                                        setPendingDelete({
+                                                            type: 'title',
+                                                            titleId: t.id,
+                                                            message: `Delete job description "${t.name}"?`,
+                                                        })
                                                     }
                                                     title="Delete job description"
                                                     className="rounded-full p-0.5 hover:bg-black/30"
@@ -1406,10 +1429,13 @@ export default function WorkspaceIndex({
                                                                 <button
                                                                     type="button"
                                                                     onClick={() =>
-                                                                        handleRemoveMember(
-                                                                            activeMembersWorkspace.id,
-                                                                            m.id,
-                                                                        )
+                                                                        setPendingDelete({
+                                                                            type: 'member',
+                                                                            wsId: activeMembersWorkspace.id,
+                                                                            memberId:
+                                                                                m.id,
+                                                                            message: `Remove "${m.name}" from ${activeMembersWorkspace.name}?`,
+                                                                        })
                                                                     }
                                                                     className="rounded-lg border border-white/10 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
                                                                     title="Remove member"
@@ -1449,10 +1475,20 @@ export default function WorkspaceIndex({
             {/* Delete Department Confirmation */}
             <DeleteConfirmationModal
                 isOpen={Boolean(deleteWorkspaceTarget)}
-                onClose={() => setDeleteWorkspaceTarget(null)}
+                onCancel={() => setDeleteWorkspaceTarget(null)}
                 onConfirm={confirmDeleteWorkspace}
-                title="Delete Department"
-                message={`Delete "${deleteWorkspaceTarget?.name ?? ''}" along with all its boards, lists, titles, and cards? This cannot be undone.`}
+                message={`Delete "${deleteWorkspaceTarget?.name ?? ''}" along with all its projects, lists, job descriptions, and tasks? This cannot be undone.`}
+            />
+
+            {/* Remove Team Leader / Job Description / Member Confirmation */}
+            <DeleteConfirmationModal
+                isOpen={Boolean(pendingDelete)}
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={handleConfirmPendingDelete}
+                message={
+                    pendingDelete?.message ||
+                    'Are you sure you want to delete this item?'
+                }
             />
         </AdminLayout>
     );

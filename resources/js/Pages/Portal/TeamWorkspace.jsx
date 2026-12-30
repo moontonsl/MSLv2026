@@ -1,4 +1,5 @@
 import BaseModal from '@/Components/Admin/BaseModal';
+import DeleteConfirmationModal from '@/Components/Admin/DeleteConfirmationModal';
 import UserCombobox from '@/Components/Admin/Workspace/UserCombobox';
 import WorkspaceOverviewPanel from '@/Components/Admin/Workspace/WorkspaceOverviewPanel';
 import {
@@ -48,6 +49,7 @@ export default function PortalTeamWorkspace({
     const [memberCustomTitle, setMemberCustomTitle] = useState('');
     const [memberAccessRole, setMemberAccessRole] = useState('member');
     const [memberSubmitting, setMemberSubmitting] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState(null);
 
     const activeRosterWorkspace = rosterWorkspace
         ? workspaces.find((w) => w.id === rosterWorkspace.id) ?? rosterWorkspace
@@ -143,6 +145,17 @@ export default function PortalTeamWorkspace({
         router.delete(`${projectUrlPrefix}/${wsId}/members/${memberId}`, {
             preserveScroll: true,
         });
+    };
+
+    const handleConfirmPendingDelete = () => {
+        if (!pendingDelete) return;
+        const target = pendingDelete;
+        setPendingDelete(null);
+        if (target.type === 'title') {
+            handleDeleteTitle(target.titleId);
+        } else if (target.type === 'member') {
+            handleRemoveMember(target.wsId, target.memberId);
+        }
     };
 
     const handleToggleStar = (e, board) => {
@@ -483,7 +496,11 @@ export default function PortalTeamWorkspace({
                                             <button
                                                 type="button"
                                                 onClick={() =>
-                                                    handleDeleteTitle(t.id)
+                                                    setPendingDelete({
+                                                        type: 'title',
+                                                        titleId: t.id,
+                                                        message: `Delete job description "${t.name}"?`,
+                                                    })
                                                 }
                                                 className="rounded-full p-0.5 hover:bg-black/30"
                                             >
@@ -758,10 +775,12 @@ export default function PortalTeamWorkspace({
                                                 <button
                                                     type="button"
                                                     onClick={() =>
-                                                        handleRemoveMember(
-                                                            activeRosterWorkspace.id,
-                                                            m.id,
-                                                        )
+                                                        setPendingDelete({
+                                                            type: 'member',
+                                                            wsId: activeRosterWorkspace.id,
+                                                            memberId: m.id,
+                                                            message: `Remove "${m.name}" from ${activeRosterWorkspace.name}?`,
+                                                        })
                                                     }
                                                     title="Remove member"
                                                     className="rounded-lg border border-white/10 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
@@ -777,6 +796,17 @@ export default function PortalTeamWorkspace({
                     </div>
                 ) : null}
             </BaseModal>
+
+            {/* Delete Job Description / Remove Member Confirmation */}
+            <DeleteConfirmationModal
+                isOpen={Boolean(pendingDelete)}
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={handleConfirmPendingDelete}
+                message={
+                    pendingDelete?.message ||
+                    'Are you sure you want to delete this item?'
+                }
+            />
         </MainLayout>
     );
 }

@@ -1,4 +1,5 @@
 import BaseModal from '@/Components/Admin/BaseModal';
+import DeleteConfirmationModal from '@/Components/Admin/DeleteConfirmationModal';
 import {
     DELIVERABLE_OPTIONS,
     getInitials,
@@ -94,6 +95,7 @@ export default function CardDetailModal({
     const [actionError, setActionError] = useState('');
     const [revisionOpen, setRevisionOpen] = useState(false);
     const [revisionNote, setRevisionNote] = useState('');
+    const [pendingDelete, setPendingDelete] = useState(null);
 
     useEffect(() => {
         if (!card) return;
@@ -128,6 +130,7 @@ export default function CardDetailModal({
         setActionError('');
         setRevisionOpen(false);
         setRevisionNote('');
+        setPendingDelete(null);
     }, [card]);
 
     if (!card) return null;
@@ -294,6 +297,19 @@ export default function CardDetailModal({
         onClose();
     };
 
+    const handleConfirmDelete = async () => {
+        if (!pendingDelete) return;
+        const target = pendingDelete;
+        setPendingDelete(null);
+        if (target.type === 'card') {
+            await handleDeleteCard();
+        } else if (target.type === 'checklist') {
+            await handleDeleteChecklist(target.id);
+        } else if (target.type === 'comment') {
+            await handleDeleteComment(target.id);
+        }
+    };
+
     const handleGrabTask = async () => {
         if (actionBusy) return;
         setActionBusy(true);
@@ -400,7 +416,12 @@ export default function CardDetailModal({
                         {canModifyTask ? (
                             <button
                                 type="button"
-                                onClick={handleDeleteCard}
+                                onClick={() =>
+                                    setPendingDelete({
+                                        type: 'card',
+                                        message: `Delete task "${card.title}"? This action cannot be undone.`,
+                                    })
+                                }
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -973,9 +994,11 @@ export default function CardDetailModal({
                                             <button
                                                 type="button"
                                                 onClick={() =>
-                                                    handleDeleteChecklist(
-                                                        item.id,
-                                                    )
+                                                    setPendingDelete({
+                                                        type: 'checklist',
+                                                        id: item.id,
+                                                        message: `Delete checklist item "${item.title}"?`,
+                                                    })
                                                 }
                                                 className="text-zinc-500 hover:text-rose-400"
                                             >
@@ -1066,9 +1089,12 @@ export default function CardDetailModal({
                                                         <button
                                                             type="button"
                                                             onClick={() =>
-                                                                handleDeleteComment(
-                                                                    c.id,
-                                                                )
+                                                                setPendingDelete({
+                                                                    type: 'comment',
+                                                                    id: c.id,
+                                                                    message:
+                                                                        'Delete this comment?',
+                                                                })
                                                             }
                                                             className="text-zinc-500 hover:text-rose-400"
                                                         >
@@ -1225,6 +1251,16 @@ export default function CardDetailModal({
                     </div>
                 </div>
             </div>
+
+            <DeleteConfirmationModal
+                isOpen={Boolean(pendingDelete)}
+                message={
+                    pendingDelete?.message ||
+                    'Are you sure you want to delete this item?'
+                }
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={handleConfirmDelete}
+            />
         </BaseModal>
     );
 }

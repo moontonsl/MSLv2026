@@ -119,6 +119,7 @@ export default function WorkspaceBoard({
     const [membersOpen, setMembersOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [deleteBoardOpen, setDeleteBoardOpen] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState(null);
 
     // Card drag-and-drop state
     const [dragCard, setDragCard] = useState(null);
@@ -405,6 +406,19 @@ export default function WorkspaceBoard({
             setPendingTasks((prev) => prev.filter((c) => c.id !== card.id));
         } finally {
             setWorkflowBusyId(null);
+        }
+    };
+
+    const handleConfirmPendingDelete = async () => {
+        if (!pendingDelete) return;
+        const target = pendingDelete;
+        setPendingDelete(null);
+        if (target.type === 'proposal') {
+            await handleRejectProposal(target.card);
+        } else if (target.type === 'board_member') {
+            router.delete(`${apiBase}/members/${target.boardMemberId}`, {
+                preserveScroll: true,
+            });
         }
     };
 
@@ -843,7 +857,11 @@ export default function WorkspaceBoard({
                                                 workflowBusyId === card.id
                                             }
                                             onClick={() =>
-                                                handleRejectProposal(card)
+                                                setPendingDelete({
+                                                    type: 'proposal',
+                                                    card,
+                                                    message: `Decline and delete proposed task "${card.title}"?`,
+                                                })
                                             }
                                             className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                                         >
@@ -2017,10 +2035,12 @@ export default function WorkspaceBoard({
                                         <button
                                             type="button"
                                             onClick={() =>
-                                                router.delete(
-                                                    `${apiBase}/members/${m.board_member_id}`,
-                                                    { preserveScroll: true },
-                                                )
+                                                setPendingDelete({
+                                                    type: 'board_member',
+                                                    boardMemberId:
+                                                        m.board_member_id,
+                                                    message: `Remove "${m.name}" from this project?`,
+                                                })
                                             }
                                             className="rounded-lg border border-white/10 p-1.5 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
                                             title="Remove project override"
@@ -2193,10 +2213,20 @@ export default function WorkspaceBoard({
             {/* Delete Project Confirmation */}
             <DeleteConfirmationModal
                 isOpen={deleteBoardOpen}
-                onClose={() => setDeleteBoardOpen(false)}
+                onCancel={() => setDeleteBoardOpen(false)}
                 onConfirm={() => router.delete(apiBase)}
-                title="Delete Project"
                 message={`Delete "${board.title}" and all of its lists and tasks?`}
+            />
+
+            {/* Decline Proposal / Remove Project Member Confirmation */}
+            <DeleteConfirmationModal
+                isOpen={Boolean(pendingDelete)}
+                onCancel={() => setPendingDelete(null)}
+                onConfirm={handleConfirmPendingDelete}
+                message={
+                    pendingDelete?.message ||
+                    'Are you sure you want to delete this item?'
+                }
             />
         </div>
     );
