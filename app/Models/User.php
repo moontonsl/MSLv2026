@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use App\Support\PhilippineRegions;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -115,17 +116,12 @@ class User extends Authenticatable
     public function coveredRegions(): array
     {
         if (is_array($this->assigned_regions) && count($this->assigned_regions) > 0) {
-            return collect($this->assigned_regions)
-                ->map(fn ($r) => trim((string) $r))
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
+            return PhilippineRegions::normalizeList($this->assigned_regions);
         }
 
-        $primary = trim((string) ($this->region ?? ''));
+        $primary = PhilippineRegions::normalize($this->region);
 
-        return $primary !== '' ? [$primary] : [];
+        return $primary !== null ? [$primary] : [];
     }
 
     public function isCoreAdmin(): bool

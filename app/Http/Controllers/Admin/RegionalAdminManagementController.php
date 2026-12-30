@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Institution;
 use App\Models\User;
+use App\Support\PhilippineRegions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,13 +19,14 @@ class RegionalAdminManagementController extends Controller
     public function index(Request $request): Response
     {
         $search = $request->string('search')->toString();
-        $region = $request->string('region')->toString();
+        $region = PhilippineRegions::normalize($request->string('region')->toString()) ?? '';
 
         $adminQuery = $this->regionalAdminsQuery()->with(['assignedSchools:id,name,acronym,region,island']);
 
         if ($region !== '') {
-            $adminQuery->where(function ($q) use ($region) {
-                $q->where('region', $region)
+            $matchingRaw = PhilippineRegions::matchingRawValues($region);
+            $adminQuery->where(function ($q) use ($region, $matchingRaw) {
+                $q->whereIn('region', $matchingRaw)
                     ->orWhereJsonContains('assigned_regions', $region);
             });
         }
@@ -32,23 +34,31 @@ class RegionalAdminManagementController extends Controller
         $regionalAdmins = $this->search($adminQuery, $search)
             ->latest('updated_at')
             ->paginate(15, ['*'], 'admin_page')
+            ->through(function (User $admin) {
+                $covered = $admin->coveredRegions();
+                $admin->region = $covered[0] ?? PhilippineRegions::normalize($admin->region);
+                $admin->assigned_regions = ! empty($covered) ? $covered : null;
+
+                return $admin;
+            })
             ->withQueryString();
+
+        $coveredRegionsCount = User::query()
+            ->where('user_type', 'Regional Admin')
+            ->get(['region', 'assigned_regions'])
+            ->flatMap(fn (User $u) => $u->coveredRegions())
+            ->unique()
+            ->count();
 
         $stats = [
             'total_admins' => User::query()->where('user_type', 'Regional Admin')->count(),
-            'covered_regions' => User::query()->where('user_type', 'Regional Admin')->whereNotNull('region')->where('region', '!=', '')->distinct('region')->count('region'),
+            'covered_regions' => $coveredRegionsCount,
             'total_eligible' => User::query()->whereIn('user_type', ['Student', 'Student Leader'])->where('status', 'active')->count(),
             'total_campuses' => DB::table('regional_admin_schools')->distinct('institution_id')->count('institution_id') ?: User::query()->where('user_type', 'Regional Admin')->whereNotNull('university')->where('university', '!=', '')->distinct('university')->count('university'),
             'assigned_schools_count' => DB::table('regional_admin_schools')->count(),
         ];
 
-        $regionsList = User::query()
-            ->whereNotNull('region')
-            ->where('region', '!=', '')
-            ->distinct()
-            ->pluck('region')
-            ->sort()
-            ->values();
+        $regionsList = collect(PhilippineRegions::CANONICAL_REGIONS)->values();
 
         return Inertia::render('Admin/RegionalAdmins', [
             'regionalAdmins' => $regionalAdmins,
@@ -82,7 +92,12 @@ class RegionalAdminManagementController extends Controller
             })
             ->latest('created_at')
             ->limit(20)
-            ->get($this->columns());
+            ->get($this->columns())
+            ->map(function (User $student) {
+                $student->region = PhilippineRegions::normalize($student->region);
+
+                return $student;
+            });
 
         return response()->json($students);
     }
@@ -106,15 +121,11 @@ class RegionalAdminManagementController extends Controller
             'school_ids.*' => 'integer|exists:institutions,id',
         ]);
 
-        $targetRegions = collect($validated['regions'] ?? [$validated['region']])
-            ->prepend($validated['region'])
-            ->map(fn ($r) => trim((string) $r))
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
+        $targetRegions = PhilippineRegions::normalizeList(
+            array_merge([$validated['region']], $validated['regions'] ?? [])
+        );
 
-        $primaryRegion = $targetRegions[0] ?? trim($validated['region']);
+        $primaryRegion = $targetRegions[0] ?? (PhilippineRegions::normalize($validated['region']) ?? trim($validated['region']));
         $schoolIds = array_values(array_unique($validated['school_ids'] ?? []));
 
         if (! empty($schoolIds)) {
@@ -160,12 +171,7 @@ class RegionalAdminManagementController extends Controller
         ]);
 
         if (isset($validated['regions'])) {
-            $coveredRegions = collect($validated['regions'])
-                ->map(fn ($r) => trim((string) $r))
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
+            $coveredRegions = PhilippineRegions::normalizeList($validated['regions']);
 
             if (! empty($coveredRegions)) {
                 $user->update([

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Institution;
+use App\Support\PhilippineRegions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -221,16 +222,11 @@ class SchoolSearchController extends Controller
         $q = trim((string) $request->input('q', ''));
         $region = trim((string) $request->input('region', ''));
         $regionsInput = $request->input('regions');
-        $allowedRegions = collect(
+        $allowedRegions = PhilippineRegions::normalizeList(
             is_array($regionsInput)
                 ? $regionsInput
                 : explode(',', (string) ($regionsInput ?: $region))
-        )
-            ->map(fn ($r) => trim((string) $r))
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
+        );
         $searchData = $this->expandSearchTerms($q);
 
         $query = Institution::query()

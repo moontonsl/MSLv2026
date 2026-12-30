@@ -41,6 +41,45 @@ const PHILIPPINE_REGIONS = [
     'BARMM',
 ];
 
+const LEGACY_REGION_ID_MAP = {
+    '1': 'NCR',
+    '2': 'Region IV-A',
+    '3': 'Region III',
+    '4': 'Region VI',
+    '5': 'Region I',
+    '6': 'Region II',
+    '7': 'Region V',
+    '8': 'Region VII',
+    '9': 'Region VIII',
+    '10': 'Region IX',
+    '11': 'Region X',
+    '12': 'Region XI',
+    '13': 'Region XII',
+    '14': 'CAR',
+    '15': 'BARMM',
+    '16': 'CARAGA',
+    '17': 'Region IV-B',
+};
+
+function normalizeRegionName(value) {
+    const trimmed = String(value ?? '').trim();
+    if (!trimmed) return '';
+    const unpadded = trimmed.replace(/^0+/, '');
+    if (/^\d+$/.test(trimmed) && LEGACY_REGION_ID_MAP[unpadded]) {
+        return LEGACY_REGION_ID_MAP[unpadded];
+    }
+    const lower = trimmed.toLowerCase();
+    if (lower.includes('caraga')) return 'CARAGA';
+    if (lower.includes('zamboanga')) return 'Region IX';
+    if (lower.includes('calabarzon')) return 'Region IV-A';
+    if (lower.includes('mimaropa')) return 'Region IV-B';
+    if (lower.includes('barmm') || lower.includes('bangsamoro')) return 'BARMM';
+    if (lower.includes('cordillera')) return 'CAR';
+    if (lower.includes('national capital') || lower.includes('metro manila')) return 'NCR';
+    const canonical = PHILIPPINE_REGIONS.find((r) => r.toLowerCase() === lower);
+    return canonical || trimmed;
+}
+
 function formatDate(value) {
     if (!value) return '—';
     return new Date(value).toLocaleDateString('en-US', {
@@ -248,7 +287,7 @@ export default function RegionalAdmins({
             : REGIONAL_DESIGNATIONS[0];
         setAssignedDesignation(validDesignation);
 
-        const initialRegion = (user.region || '').trim();
+        const initialRegion = normalizeRegionName(user.region);
         setAssignedRegion(initialRegion);
         setPromoteAssignedSchools([]);
         setPromoteSchoolSearchQuery('');
@@ -391,9 +430,12 @@ export default function RegionalAdmins({
 
     const getUserRegions = (u) => {
         if (Array.isArray(u?.assigned_regions) && u.assigned_regions.length > 0) {
-            return Array.from(new Set(u.assigned_regions.map((r) => String(r).trim()).filter(Boolean)));
+            return Array.from(
+                new Set(u.assigned_regions.map((r) => normalizeRegionName(r)).filter(Boolean))
+            );
         }
-        return u?.region ? [String(u.region).trim()] : [];
+        const normalized = normalizeRegionName(u?.region);
+        return normalized ? [normalized] : [];
     };
 
     // Manage Schools Handlers
@@ -533,12 +575,12 @@ export default function RegionalAdmins({
         );
     };
 
-    // Combine distinct regions for filtering
+    // Combine canonical regions for filtering (never show raw numeric legacy IDs)
     const availableRegions = Array.from(new Set([
-        ...regionsList,
         ...PHILIPPINE_REGIONS,
-        ...(promoteTarget?.region ? [promoteTarget.region.trim()] : []),
-    ])).filter(Boolean).sort();
+        ...regionsList.map((r) => normalizeRegionName(r)),
+        ...(promoteTarget?.region ? [normalizeRegionName(promoteTarget.region)] : []),
+    ])).filter((r) => Boolean(r) && !/^\d+$/.test(r));
 
     const lockedManageRegion = manageRegions.join(', ');
     const visibleManageSchoolResults = schoolSearchResults.filter(
@@ -2201,7 +2243,7 @@ export default function RegionalAdmins({
                                     <div className="grid grid-cols-1 gap-2 max-h-64 overflow-y-auto pr-1">
                                         {assignedSchoolsList.map((school) => {
                                             const isRegionMismatch = Boolean(
-                                                lockedManageRegion && school.region && school.region !== lockedManageRegion
+                                                manageRegions.length > 0 && school.region && !manageRegions.includes(school.region)
                                             );
                                             return (
                                                 <div

@@ -78,21 +78,7 @@ class StudentLeaderController extends Controller
             'total_regions' => User::query()->whereIn('user_type', ['Student Leader', 'Regional Admin'])->whereNotNull('region')->where('region', '!=', '')->distinct('region')->count('region'),
         ];
 
-        $regionsList = User::query()
-            ->whereNotNull('region')
-            ->where('region', '!=', '')
-            ->distinct()
-            ->pluck('region')
-            ->merge(
-                Institution::query()
-                    ->whereNotNull('region')
-                    ->where('region', '!=', '')
-                    ->distinct()
-                    ->pluck('region')
-            )
-            ->unique()
-            ->sort()
-            ->values();
+        $regionsList = collect(\App\Support\PhilippineRegions::CANONICAL_REGIONS)->values();
 
         $campusBreakdown = User::query()
             ->where('user_type', 'Student Leader')
