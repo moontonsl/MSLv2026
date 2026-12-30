@@ -265,4 +265,33 @@ class MLBBService
         if ($rankLevel >= 4) return 'Elite';
         return 'Warrior';
     }
+
+    /**
+     * Resolve the local rank emblem PNG path for a rank name or numeric rank_level.
+     */
+    public function resolveRankImage(?string $rankName, $rankLevel = null): ?string
+    {
+        $resolved = trim((string) $rankName);
+
+        if (($resolved === '' || strcasecmp($resolved, 'Unranked') === 0 || strcasecmp($resolved, 'N/A') === 0)
+            && $rankLevel !== null && is_numeric($rankLevel) && (int) $rankLevel > 0) {
+            $resolved = $this->resolveRankName($rankLevel);
+        }
+
+        $compact = preg_replace('/[^a-z]/', '', strtolower($resolved)) ?? '';
+
+        return match (true) {
+            str_contains($compact, 'immortal') => '/Images/ranks/mythical-immortal.png',
+            str_contains($compact, 'glory') => '/Images/ranks/mythical-glory.png',
+            str_contains($compact, 'honor') => '/Images/ranks/mythical-honor.png',
+            str_contains($compact, 'mythic') => '/Images/ranks/mythic.png',
+            str_contains($compact, 'legend') => '/Images/ranks/legend.png',
+            str_contains($compact, 'epic') => '/Images/ranks/epic.png',
+            str_contains($compact, 'grandmaster') => '/Images/ranks/grandmaster.png',
+            str_contains($compact, 'master') => '/Images/ranks/master.png',
+            str_contains($compact, 'elite') => '/Images/ranks/elite.png',
+            str_contains($compact, 'warrior') => '/Images/ranks/warrior.png',
+            default => null,
+        };
+    }
 }

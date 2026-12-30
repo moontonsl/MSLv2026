@@ -139,9 +139,39 @@ class MlbbAvatarSyncTest extends TestCase
                 ->component('StudentProfile/Index')
                 ->where('profile.playerInformation.mainHero', 'Fanny')
                 ->where('profile.playerInformation.rank', 'Mythical Honor')
+                ->where('profile.playerInformation.rankImage', '/Images/ranks/mythical-honor.png')
                 ->has('announcements', 1)
                 ->where('announcements.0.headline', 'Golden Month 2026 Live')
                 ->where('announcements.0.href', '/News/golden-month-2026')
             );
+    }
+
+    public function test_mlbb_rank_emblem_images_resolve_and_exist_for_all_tiers(): void
+    {
+        $service = new MLBBService();
+
+        $cases = [
+            ['Warrior', null, '/Images/ranks/warrior.png'],
+            ['Elite', null, '/Images/ranks/elite.png'],
+            ['Master', null, '/Images/ranks/master.png'],
+            ['Grandmaster', null, '/Images/ranks/grandmaster.png'],
+            ['Grand Master', null, '/Images/ranks/grandmaster.png'],
+            ['Epic', null, '/Images/ranks/epic.png'],
+            ['Legend', null, '/Images/ranks/legend.png'],
+            ['Mythic', null, '/Images/ranks/mythic.png'],
+            ['Mythical Honor', null, '/Images/ranks/mythical-honor.png'],
+            ['Mythical Glory', null, '/Images/ranks/mythical-glory.png'],
+            ['Mythical Immortal', null, '/Images/ranks/mythical-immortal.png'],
+            ['Unranked', 205, '/Images/ranks/mythical-immortal.png'],
+            [null, 155, '/Images/ranks/mythical-glory.png'],
+        ];
+
+        foreach ($cases as [$rankName, $rankLevel, $expected]) {
+            $path = $service->resolveRankImage($rankName, $rankLevel);
+            $this->assertSame($expected, $path);
+            $this->assertFileExists(public_path(ltrim($path, '/')));
+        }
+
+        $this->assertNull($service->resolveRankImage('Unranked', null));
     }
 }

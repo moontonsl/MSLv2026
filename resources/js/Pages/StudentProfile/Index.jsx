@@ -143,41 +143,78 @@ function StatBlock({ title, value, icon }) {
 }
 
 const RANK_TIERS = [
-    { match: 'immortal', label: 'Mythical Immortal', gradient: 'from-rose-600/35 via-amber-500/25 to-[#121216]', border: 'border-rose-400/50', accent: 'text-rose-300', badge: 'IMMORTAL' },
-    { match: 'glory', label: 'Mythical Glory', gradient: 'from-amber-500/35 via-rose-500/20 to-[#121216]', border: 'border-amber-400/50', accent: 'text-amber-300', badge: 'GLORY' },
-    { match: 'honor', label: 'Mythical Honor', gradient: 'from-violet-500/35 via-amber-500/20 to-[#121216]', border: 'border-violet-400/50', accent: 'text-violet-300', badge: 'HONOR' },
-    { match: 'mythic', label: 'Mythic', gradient: 'from-yellow-500/35 via-amber-700/20 to-[#121216]', border: 'border-brand-500/50', accent: 'text-brand-400', badge: 'MYTHIC' },
-    { match: 'legend', label: 'Legend', gradient: 'from-emerald-500/30 via-teal-700/20 to-[#121216]', border: 'border-emerald-400/45', accent: 'text-emerald-300', badge: 'LEGEND' },
-    { match: 'epic', label: 'Epic', gradient: 'from-cyan-500/30 via-teal-700/20 to-[#121216]', border: 'border-cyan-400/45', accent: 'text-cyan-300', badge: 'EPIC' },
-    { match: 'grandmaster', label: 'Grandmaster', gradient: 'from-sky-500/30 via-blue-700/20 to-[#121216]', border: 'border-sky-400/45', accent: 'text-sky-300', badge: 'GM' },
-    { match: 'master', label: 'Master', gradient: 'from-purple-500/30 via-indigo-700/20 to-[#121216]', border: 'border-purple-400/45', accent: 'text-purple-300', badge: 'MASTER' },
-    { match: 'elite', label: 'Elite', gradient: 'from-slate-400/25 via-zinc-700/20 to-[#121216]', border: 'border-slate-400/40', accent: 'text-slate-200', badge: 'ELITE' },
-    { match: 'warrior', label: 'Warrior', gradient: 'from-orange-600/25 via-amber-900/20 to-[#121216]', border: 'border-orange-400/40', accent: 'text-orange-300', badge: 'WARRIOR' },
+    { match: 'immortal', label: 'Mythical Immortal', image: '/Images/ranks/mythical-immortal.png', gradient: 'from-fuchsia-500/30 via-amber-400/20 to-[#121216]', border: 'border-fuchsia-300/45', accent: 'text-fuchsia-200', badge: 'IMMORTAL' },
+    { match: 'glory', label: 'Mythical Glory', image: '/Images/ranks/mythical-glory.png', gradient: 'from-orange-500/35 via-amber-500/20 to-[#121216]', border: 'border-amber-400/50', accent: 'text-amber-300', badge: 'GLORY' },
+    { match: 'honor', label: 'Mythical Honor', image: '/Images/ranks/mythical-honor.png', gradient: 'from-sky-500/35 via-cyan-500/20 to-[#121216]', border: 'border-sky-400/50', accent: 'text-sky-300', badge: 'HONOR' },
+    { match: 'mythic', label: 'Mythic', image: '/Images/ranks/mythic.png', gradient: 'from-purple-500/35 via-amber-500/20 to-[#121216]', border: 'border-purple-400/50', accent: 'text-purple-300', badge: 'MYTHIC' },
+    { match: 'legend', label: 'Legend', image: '/Images/ranks/legend.png', gradient: 'from-yellow-500/30 via-red-600/20 to-[#121216]', border: 'border-yellow-400/45', accent: 'text-yellow-300', badge: 'LEGEND' },
+    { match: 'epic', label: 'Epic', image: '/Images/ranks/epic.png', gradient: 'from-emerald-500/30 via-teal-700/20 to-[#121216]', border: 'border-emerald-400/45', accent: 'text-emerald-300', badge: 'EPIC' },
+    { match: 'grandmaster', label: 'Grandmaster', image: '/Images/ranks/grandmaster.png', gradient: 'from-sky-400/30 via-slate-600/20 to-[#121216]', border: 'border-sky-300/45', accent: 'text-sky-200', badge: 'GM' },
+    { match: 'master', label: 'Master', image: '/Images/ranks/master.png', gradient: 'from-amber-500/30 via-yellow-800/20 to-[#121216]', border: 'border-amber-400/45', accent: 'text-amber-200', badge: 'MASTER' },
+    { match: 'elite', label: 'Elite', image: '/Images/ranks/elite.png', gradient: 'from-slate-400/30 via-sky-800/20 to-[#121216]', border: 'border-slate-300/40', accent: 'text-slate-200', badge: 'ELITE' },
+    { match: 'warrior', label: 'Warrior', image: '/Images/ranks/warrior.png', gradient: 'from-orange-700/30 via-amber-900/25 to-[#121216]', border: 'border-orange-500/40', accent: 'text-orange-300', badge: 'WARRIOR' },
 ];
 
+function resolveRankFromLevel(rankLevel) {
+    const level = Number(rankLevel);
+    if (!Number.isFinite(level) || level <= 0) return '';
+    if (level >= 200) return 'Mythical Immortal';
+    if (level >= 150) return 'Mythical Glory';
+    if (level >= 125) return 'Mythical Honor';
+    if (level >= 27) return 'Mythic';
+    if (level >= 22) return 'Legend';
+    if (level >= 17) return 'Epic';
+    if (level >= 12) return 'Grandmaster';
+    if (level >= 8) return 'Master';
+    if (level >= 4) return 'Elite';
+    return 'Warrior';
+}
+
 function RankEmblemCard({ rank, rankLevel, className = '' }) {
-    const normalized = String(rank || '').toLowerCase();
+    const effectiveRank =
+        rank && rank !== 'N/A' && String(rank).toLowerCase() !== 'unranked'
+            ? String(rank)
+            : resolveRankFromLevel(rankLevel);
+    const compact = effectiveRank.toLowerCase().replace(/[^a-z]/g, '');
     const tier =
-        RANK_TIERS.find((t) => normalized.includes(t.match)) ?? {
-            label: rank && rank !== 'N/A' ? rank : 'Unranked',
+        RANK_TIERS.find((t) => compact.includes(t.match)) ?? {
+            label: effectiveRank || 'Unranked',
+            image: null,
             gradient: 'from-zinc-700/30 via-zinc-900/40 to-[#121216]',
             border: 'border-white/15',
             accent: 'text-zinc-300',
             badge: 'MLBB RANK',
         };
 
+    const [imgFailed, setImgFailed] = useState(false);
+
+    useEffect(() => {
+        setImgFailed(false);
+    }, [tier.image]);
+
+    const displayLabel = effectiveRank || tier.label;
+
     return (
         <div
-            className={`flex flex-col items-center justify-center rounded-2xl border bg-gradient-to-b px-3 py-4 text-center shadow-[0_2px_12px_rgba(0,0,0,0.35)] ${tier.gradient} ${tier.border} ${className}`}
+            className={`flex flex-col items-center justify-center rounded-2xl border bg-gradient-to-b px-3 py-3 text-center shadow-[0_2px_12px_rgba(0,0,0,0.35)] ${tier.gradient} ${tier.border} ${className}`}
         >
-            <div className={`mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border bg-black/45 ${tier.border} ${tier.accent}`}>
-                <Trophy className="h-6 w-6" />
-            </div>
+            {tier.image && !imgFailed ? (
+                <img
+                    src={tier.image}
+                    alt={`${displayLabel} rank emblem`}
+                    onError={() => setImgFailed(true)}
+                    className="mb-1.5 h-16 w-16 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)] sm:h-20 sm:w-20"
+                />
+            ) : (
+                <div className={`mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border bg-black/45 ${tier.border} ${tier.accent}`}>
+                    <Trophy className="h-6 w-6" />
+                </div>
+            )}
             <span className={`text-[10px] font-extrabold uppercase tracking-widest ${tier.accent}`}>
                 {tier.badge}
             </span>
-            <p className="mt-1 text-xs font-bold leading-tight text-white sm:text-sm">
-                {rank && rank !== 'N/A' ? rank : tier.label}
+            <p className="mt-0.5 text-xs font-bold leading-tight text-white sm:text-sm">
+                {displayLabel}
             </p>
             {rankLevel ? (
                 <span className="mt-1 rounded-full bg-black/40 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
@@ -705,7 +742,7 @@ export default function Index(props) {
                                     <RankEmblemCard
                                         rank={profile.playerInformation.rank}
                                         rankLevel={profile.playerInformation.rankLevel}
-                                        className="h-36 w-32 shrink-0"
+                                        className="min-h-[144px] w-32 shrink-0"
                                     />
                                 </div>
                             </SurfaceCard>

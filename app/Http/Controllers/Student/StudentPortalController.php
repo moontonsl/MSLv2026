@@ -44,6 +44,10 @@ class StudentPortalController extends Controller
             ->all();
 
         $avatarUrl = $user->resolvedAvatarUrl();
+        $mlbbService = app(MLBBService::class);
+        $resolvedRank = $user->ml_rank
+            ?: ($user->ml_rank_level ? $mlbbService->resolveRankName($user->ml_rank_level) : 'Unranked');
+        $resolvedRankImage = $mlbbService->resolveRankImage($resolvedRank, $user->ml_rank_level);
 
         $liveAnnouncements = [];
         if (Schema::hasTable('msl_news_data')) {
@@ -108,8 +112,9 @@ class StudentPortalController extends Controller
                     'squad' => $user->squadName ?: 'N/A',
                     'role' => $user->inGameRole ?: 'N/A',
                     'mainHero' => $user->mainHero ?: null,
-                    'rank' => $user->ml_rank ?: 'Unranked',
+                    'rank' => $resolvedRank,
                     'rankLevel' => $user->ml_rank_level ?: null,
+                    'rankImage' => $resolvedRankImage,
                 ],
             ],
             'announcements' => $liveAnnouncements,
@@ -345,6 +350,7 @@ class StudentPortalController extends Controller
                     'level' => $user->ml_level,
                     'rank' => $user->ml_rank,
                     'rank_level' => $user->ml_rank_level,
+                    'rank_image' => $mlbbService->resolveRankImage($user->ml_rank, $user->ml_rank_level),
                 ],
             ]);
         } catch (Exception $e) {
