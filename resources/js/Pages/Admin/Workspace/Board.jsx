@@ -16,6 +16,7 @@ import {
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import axios from 'axios';
+import toast, { Toaster } from 'react-hot-toast';
 import {
     Activity,
     AlertTriangle,
@@ -373,8 +374,10 @@ export default function WorkspaceBoard({
             const created = data.card;
             if (created.approval_status === 'pending_approval') {
                 setPendingTasks((prev) => [created, ...prev]);
+                toast.success('Task proposed and sent for approval.');
             } else {
                 upsertCardIntoLists(created);
+                toast.success('Task created.');
             }
             setCreateTaskOpen(false);
         } catch (err) {
@@ -395,6 +398,7 @@ export default function WorkspaceBoard({
             );
             setPendingTasks((prev) => prev.filter((c) => c.id !== card.id));
             upsertCardIntoLists(data.card);
+            toast.success('Proposed task approved.');
         } finally {
             setWorkflowBusyId(null);
         }
@@ -406,6 +410,7 @@ export default function WorkspaceBoard({
         try {
             await axios.post(`${apiBase}/cards/${card.id}/reject`);
             setPendingTasks((prev) => prev.filter((c) => c.id !== card.id));
+            toast.success('Proposed task declined.');
         } finally {
             setWorkflowBusyId(null);
         }
@@ -431,6 +436,7 @@ export default function WorkspaceBoard({
         try {
             const { data } = await axios.post(`${apiBase}/cards/${card.id}/grab`);
             upsertCardIntoLists(data.card);
+            toast.success('Task moved to In Progress.');
         } finally {
             setWorkflowBusyId(null);
         }
@@ -445,6 +451,7 @@ export default function WorkspaceBoard({
                 `${apiBase}/cards/${card.id}/release`,
             );
             upsertCardIntoLists(data.card);
+            toast.success('Task returned to Task board.');
         } finally {
             setWorkflowBusyId(null);
         }
@@ -465,6 +472,7 @@ export default function WorkspaceBoard({
                 { decision: 'approve' },
             );
             upsertCardIntoLists(data.card);
+            toast.success('Task marked as Done.');
         } finally {
             setWorkflowBusyId(null);
         }
@@ -483,6 +491,7 @@ export default function WorkspaceBoard({
                 },
             );
             upsertCardIntoLists(data.card);
+            toast.success('Task returned to Backlog / Revision.');
             setRevisionTarget(null);
             setRevisionReason('');
         } finally {
@@ -1465,7 +1474,10 @@ export default function WorkspaceBoard({
                 card={submitModalCard}
                 apiBase={apiBase}
                 onClose={() => setSubmitModalCard(null)}
-                onSubmitted={(updatedCard) => upsertCardIntoLists(updatedCard)}
+                onSubmitted={(updatedCard) => {
+                    upsertCardIntoLists(updatedCard);
+                    toast.success('Task submitted for checking.');
+                }}
             />
 
             {/* Project Members Modal */}
@@ -1778,6 +1790,20 @@ export default function WorkspaceBoard({
                     pendingDelete?.message ||
                     'Are you sure you want to delete this item?'
                 }
+            />
+
+            <Toaster
+                position="top-right"
+                containerStyle={{ zIndex: 9999 }}
+                toastOptions={{
+                    duration: 3000,
+                    style: {
+                        background: '#18181d',
+                        color: '#fff',
+                        border: '1px solid rgba(251, 191, 36, 0.35)',
+                        fontSize: '13px',
+                    },
+                }}
             />
         </div>
     );

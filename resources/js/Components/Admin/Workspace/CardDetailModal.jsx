@@ -9,6 +9,7 @@ import {
     PRIORITY_STYLES,
 } from '@/Components/Admin/Workspace/workspaceThemes';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 import {
     AlertTriangle,
     Calendar,
@@ -171,6 +172,12 @@ export default function CardDetailModal({
                 deliverable_instructions: deliverableInstructions.trim() || null,
             });
             onCardUpdated?.(data.card);
+            toast.success('Task updated successfully.');
+        } catch (err) {
+            const msg =
+                err?.response?.data?.message || 'Failed to update task.';
+            setActionError(msg);
+            toast.error(msg);
         } finally {
             setSaving(false);
         }
@@ -205,11 +212,13 @@ export default function CardDetailModal({
             );
             setReferenceAttachments(data.card.reference_attachments || []);
             onCardUpdated?.(data.card);
+            toast.success('Reference file uploaded.');
         } catch (err) {
-            setActionError(
+            const msg =
                 err?.response?.data?.message ||
-                    'Failed to upload reference file.',
-            );
+                'Failed to upload reference file.';
+            setActionError(msg);
+            toast.error(msg);
         } finally {
             setUploadingRef(false);
         }
@@ -294,6 +303,7 @@ export default function CardDetailModal({
         if (!canModifyTask) return;
         await axios.delete(baseUrl);
         onCardDeleted?.(card.id);
+        toast.success('Task deleted.');
         onClose();
     };
 
@@ -317,6 +327,7 @@ export default function CardDetailModal({
         try {
             const { data } = await axios.post(`${baseUrl}/grab`);
             onCardMoved?.(data.card);
+            toast.success('Task moved to In Progress.');
             onClose();
         } catch (err) {
             setActionError(err?.response?.data?.message || 'Failed to grab task.');
@@ -332,6 +343,7 @@ export default function CardDetailModal({
         try {
             const { data } = await axios.post(`${baseUrl}/release`);
             onCardMoved?.(data.card);
+            toast.success('Task returned to Task board.');
             onClose();
         } catch (err) {
             setActionError(
@@ -353,6 +365,11 @@ export default function CardDetailModal({
                 revision_note: decision === 'revision' ? revisionNote.trim() : null,
             });
             onCardMoved?.(data.card);
+            toast.success(
+                decision === 'approve'
+                    ? 'Task approved and marked Done.'
+                    : 'Task returned to Backlog / Revision.',
+            );
             onClose();
         } finally {
             setActionBusy(false);
