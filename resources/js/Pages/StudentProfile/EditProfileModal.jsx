@@ -391,7 +391,7 @@ export default function EditProfileModal({ profile, onClose, onSave }) {
     }
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 py-6 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
             <style>
                 {`
                     .student-profile-scrollbar {
@@ -415,27 +415,27 @@ export default function EditProfileModal({ profile, onClose, onSave }) {
                     }
                 `}
             </style>
-            <div className="relative flex max-h-[92vh] w-full max-w-[560px] flex-col gap-3 overflow-hidden rounded-3xl border border-white/10 bg-[#0b0b0b] py-6 shadow-2xl md:py-12">
+            <div className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-3xl border border-white/10 bg-[#0b0b0b] shadow-2xl">
                 <button
                     type="button"
-                    className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition hover:bg-white/5 hover:text-white md:right-4 md:top-4"
+                    className="absolute right-4 top-4 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition hover:bg-white/5 hover:text-white"
                     onClick={onClose}
                     aria-label="Close edit profile"
                 >
                     <X className="h-5 w-5" />
                 </button>
 
-                <div className="px-6 pb-1.5 md:px-8 md:pb-6">
+                <div className="shrink-0 px-6 pb-3 pt-6 md:px-8">
                     <div className="text-2xl font-black leading-6 text-white md:text-3xl md:leading-8 font-['League_Spartan']">
                         Edit Profile
                     </div>
                 </div>
 
-                <div className="px-6 md:px-11">
+                <div className="shrink-0 px-6 pb-4 md:px-8">
                     <SegmentedTabs activeTab={activeTab} setActiveTab={setActiveTab} />
                 </div>
 
-                <div className="student-profile-scrollbar min-h-0 overflow-y-auto px-4 md:px-8">
+                <div className="student-profile-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 md:px-8">
                     {activeTab === 'profile' ? (
                         <div className="flex flex-col gap-6 px-3">
                             <div className="grid gap-3 md:grid-cols-2">
@@ -739,8 +739,8 @@ export default function EditProfileModal({ profile, onClose, onSave }) {
                             </div>
                         </div>
                     ) : (
-                        <div className="flex flex-col items-center gap-6 px-3">
-                            <div className="student-profile-scrollbar grid max-h-96 w-full grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2">
+                        <div className="flex flex-col items-center gap-4 px-2">
+                            <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
                                 {coverPhotos.map((cover) => (
                                     <button
                                         key={cover.id}
@@ -768,42 +768,44 @@ export default function EditProfileModal({ profile, onClose, onSave }) {
                     )}
                 </div>
 
-                {activeTab === 'cover' && (
-                    <div className="flex shrink-0 justify-center border-t border-white/10 px-7 pt-3 md:px-11">
+                <div className="shrink-0 space-y-3 border-t border-white/10 bg-[#0b0b0b] px-6 py-4 md:px-8">
+                    {activeTab === 'cover' && (
+                        <div className="flex justify-center">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    // apply the currently selected cover as the one to save
+                                    setAppliedCoverId(selectedCoverId);
+                                }}
+                                className="w-36 rounded-xl border border-brand-500 bg-brand-500/10 px-3 py-2 text-sm font-semibold text-brand-500 transition hover:bg-brand-500/20"
+                            >
+                                USE
+                            </button>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5">
                         <button
                             type="button"
+                            className="rounded-xl border border-red-500 bg-red-900/70 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-800 md:text-base"
                             onClick={() => {
-                                // apply the currently selected cover as the one to save
-                                setAppliedCoverId(selectedCoverId);
+                                setDeleteConfirmation('');
+                                setDialog({ type: 'deleteConfirm' });
                             }}
-                            className="w-36 rounded-xl border border-brand-500 bg-brand-500/10 px-3 py-2 text-sm font-semibold text-brand-500 transition hover:bg-brand-500/20"
                         >
-                            USE
+                            Delete Account
+                        </button>
+                        <button
+                            type="button"
+                            disabled={!hasChanges || (emailChanged && verificationStatus !== 'success')}
+                            className={`rounded-xl border border-brand-500 bg-brand-500 px-4 py-3 text-sm font-semibold text-black transition hover:bg-brand-400 md:text-base ${
+                                (!hasChanges || (emailChanged && verificationStatus !== 'success')) ? 'opacity-70 cursor-not-allowed' : ''
+                            }`}
+                            onClick={handleSave}
+                        >
+                            Save Changes
                         </button>
                     </div>
-                )}
-
-                <div className="grid grid-cols-2 gap-2.5 px-7 pt-3 md:px-11">
-                    <button
-                        type="button"
-                        className="rounded-xl border border-red-500 bg-red-900/70 px-4 py-3 text-sm font-semibold text-white transition hover:bg-red-800 md:text-base"
-                        onClick={() => {
-                            setDeleteConfirmation('');
-                            setDialog({ type: 'deleteConfirm' });
-                        }}
-                    >
-                        Delete Account
-                    </button>
-                    <button
-                        type="button"
-                        disabled={!hasChanges || (emailChanged && verificationStatus !== 'success')}
-                        className={`rounded-xl border border-brand-500 bg-brand-500 px-4 py-3 text-sm font-semibold text-black transition hover:bg-brand-400 md:text-base ${
-                            (!hasChanges || (emailChanged && verificationStatus !== 'success')) ? 'opacity-70 cursor-not-allowed' : ''
-                        }`}
-                        onClick={handleSave}
-                    >
-                        Save Changes
-                    </button>
                 </div>
             </div>
 
