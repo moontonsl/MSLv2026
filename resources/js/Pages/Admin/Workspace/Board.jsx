@@ -1,6 +1,7 @@
 import BaseModal from '@/Components/Admin/BaseModal';
 import DeleteConfirmationModal from '@/Components/Admin/DeleteConfirmationModal';
 import CardDetailModal from '@/Components/Admin/Workspace/CardDetailModal';
+import CreateTaskModal from '@/Components/Admin/Workspace/CreateTaskModal';
 import SubmitTaskModal from '@/Components/Admin/Workspace/SubmitTaskModal';
 import {
     ACCESS_ROLE_STYLES,
@@ -1388,518 +1389,51 @@ export default function WorkspaceBoard({
             </BaseModal>
 
             {/* Create / Propose Task Modal */}
-            <BaseModal
+            <CreateTaskModal
                 isOpen={createTaskOpen}
                 onClose={() => setCreateTaskOpen(false)}
-                title={
-                    canManageTasks
-                        ? `Create Task — ${board.title}`
-                        : `Propose Task (For Approval) — ${board.title}`
-                }
-                maxWidth="max-w-2xl"
-                footer={
-                    <div className="flex justify-end gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setCreateTaskOpen(false)}
-                            className="rounded-lg border border-white/10 bg-[#27272a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#3f3f46]"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleCreateTaskSubmit}
-                            disabled={
-                                taskSubmitting ||
-                                !taskTitle.trim() ||
-                                !taskListId
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FBBF24] px-4 py-2 text-xs font-bold text-black hover:bg-[#FCD34D] disabled:opacity-50"
-                        >
-                            <Plus className="h-3.5 w-3.5" />
-                            {taskSubmitting
-                                ? 'Submitting...'
-                                : canManageTasks
-                                  ? 'Create Task'
-                                  : 'Submit for Approval'}
-                        </button>
-                    </div>
-                }
-            >
-                <form
-                    onSubmit={handleCreateTaskSubmit}
-                    className={`grid gap-5 ${canManageTasks ? 'lg:grid-cols-3' : ''}`}
-                >
-                    <div
-                        className={`space-y-4 ${canManageTasks ? 'lg:col-span-2' : ''}`}
-                    >
-                        {!canManageTasks ? (
-                            <div className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-                                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#FBBF24]" />
-                                <span>
-                                    Member-created tasks require{' '}
-                                    <strong>Team Leader</strong> or{' '}
-                                    <strong>Super Admin</strong> approval before
-                                    appearing in the <strong>Task</strong>{' '}
-                                    column.
-                                </span>
-                            </div>
-                        ) : null}
-
-                        {taskError ? (
-                            <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                                {taskError}
-                            </div>
-                        ) : null}
-
-                        <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                Task Title
-                            </label>
-                            <input
-                                type="text"
-                                required
-                                value={taskTitle}
-                                onChange={(e) => setTaskTitle(e.target.value)}
-                                placeholder="e.g. Build Homepage Hero Banner"
-                                className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                            />
-                        </div>
-
-                        <div>
-                            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                Description (Optional)
-                            </label>
-                            <textarea
-                                rows={3}
-                                value={taskDescription}
-                                onChange={(e) =>
-                                    setTaskDescription(e.target.value)
-                                }
-                                placeholder="Add details, requirements, reference links, or notes..."
-                                className="w-full rounded-xl border border-white/15 bg-[#18181d] px-3.5 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                            />
-                        </div>
-
-                        {/* Checklist Builder */}
-                        <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <div className="flex items-center justify-between">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#FBBF24]">
-                                    <CheckSquare className="h-4 w-4" />
-                                    Checklist ({taskChecklists.length})
-                                </span>
-                            </div>
-
-                            {taskChecklists.length > 0 ? (
-                                <div className="space-y-1.5">
-                                    {taskChecklists.map((item, idx) => (
-                                        <div
-                                            key={`${item}-${idx}`}
-                                            className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 text-xs text-zinc-200"
-                                        >
-                                            <span className="flex min-w-0 items-center gap-2">
-                                                <Square className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                                                <span className="truncate">
-                                                    {item}
-                                                </span>
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    removeDraftChecklistItem(
-                                                        idx,
-                                                    )
-                                                }
-                                                className="shrink-0 text-zinc-500 hover:text-rose-400"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : null}
-
-                            <div className="flex gap-2">
-                                <input
-                                    type="text"
-                                    value={taskChecklistInput}
-                                    onChange={(e) =>
-                                        setTaskChecklistInput(e.target.value)
-                                    }
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            addDraftChecklistItem();
-                                        }
-                                    }}
-                                    placeholder="Add a subtask..."
-                                    className="flex-1 rounded-lg border border-white/10 bg-[#121216] px-3 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={addDraftChecklistItem}
-                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#FBBF24] hover:text-black"
-                                >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    Add
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* References (Links & Files) */}
-                        <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
-                                    <Paperclip className="h-3.5 w-3.5" />
-                                    References (Links &amp; Attachments)
-                                </span>
-                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25">
-                                    <Upload className="h-3 w-3" />
-                                    + File
-                                    <input
-                                        type="file"
-                                        multiple
-                                        onChange={(e) => {
-                                            const picked = Array.from(
-                                                e.target.files || [],
-                                            );
-                                            if (picked.length > 0) {
-                                                setTaskReferenceFiles((prev) => [
-                                                    ...prev,
-                                                    ...picked,
-                                                ]);
-                                            }
-                                            e.target.value = '';
-                                        }}
-                                        className="hidden"
-                                    />
-                                </label>
-                            </div>
-
-                            {taskReferenceLinks.length > 0 ? (
-                                <div className="space-y-1">
-                                    {taskReferenceLinks.map((lnk, idx) => (
-                                        <div
-                                            key={`draft-ref-${idx}`}
-                                            className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 text-xs"
-                                        >
-                                            <span className="flex min-w-0 items-center gap-1.5 text-sky-300">
-                                                <Link2 className="h-3 w-3 shrink-0" />
-                                                <span className="truncate font-semibold">
-                                                    {lnk.label}
-                                                </span>
-                                                <span className="truncate text-[10px] text-zinc-500">
-                                                    ({lnk.url})
-                                                </span>
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setTaskReferenceLinks(
-                                                        (prev) =>
-                                                            prev.filter(
-                                                                (_, i) =>
-                                                                    i !== idx,
-                                                            ),
-                                                    )
-                                                }
-                                                className="shrink-0 text-zinc-500 hover:text-rose-400"
-                                            >
-                                                <Trash2 className="h-3 w-3" />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : null}
-
-                            {taskReferenceFiles.length > 0 ? (
-                                <div className="space-y-1">
-                                    {taskReferenceFiles.map((file, idx) => (
-                                        <div
-                                            key={`draft-file-${idx}`}
-                                            className="flex items-center justify-between gap-2 rounded-lg border border-sky-500/20 bg-sky-500/5 px-2.5 py-1.5 text-xs text-zinc-200"
-                                        >
-                                            <span className="flex min-w-0 items-center gap-1.5">
-                                                <Paperclip className="h-3 w-3 shrink-0 text-sky-400" />
-                                                <span className="truncate">
-                                                    {file.name}
-                                                </span>
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setTaskReferenceFiles(
-                                                        (prev) =>
-                                                            prev.filter(
-                                                                (_, i) =>
-                                                                    i !== idx,
-                                                            ),
-                                                    )
-                                                }
-                                                className="shrink-0 text-zinc-500 hover:text-rose-400"
-                                            >
-                                                <Trash2 className="h-3 w-3" />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : null}
-
-                            <div className="grid gap-1.5 sm:grid-cols-5">
-                                <input
-                                    type="text"
-                                    value={taskRefLabel}
-                                    onChange={(e) =>
-                                        setTaskRefLabel(e.target.value)
-                                    }
-                                    placeholder="Label (e.g. Figma)"
-                                    className="rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400 sm:col-span-2"
-                                />
-                                <div className="flex gap-1.5 sm:col-span-3">
-                                    <input
-                                        type="text"
-                                        value={taskRefUrl}
-                                        onChange={(e) =>
-                                            setTaskRefUrl(e.target.value)
-                                        }
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                                e.preventDefault();
-                                                addDraftReferenceLink();
-                                            }
-                                        }}
-                                        placeholder="Reference link (https://...)"
-                                        className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-sky-400"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={addDraftReferenceLink}
-                                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 hover:text-black"
-                                    >
-                                        <Plus className="h-3.5 w-3.5" />
-                                        Add
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Required Proof / Deliverables (Super Admin & Team Leader) */}
-                        {canManageTasks ? (
-                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                                <div>
-                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-300">
-                                        <FileCheck2 className="h-3.5 w-3.5" />
-                                        Required Proof to Submit (Optional)
-                                    </span>
-                                    <p className="mt-0.5 text-[10px] text-zinc-500">
-                                        Choose what the member must provide when
-                                        clicking Submit for Checking (leave
-                                        unchecked for simple tasks).
-                                    </p>
-                                </div>
-
-                                <div className="flex flex-wrap gap-2">
-                                    {DELIVERABLE_OPTIONS.map((opt) => {
-                                        const active =
-                                            taskRequiredDeliverables.includes(
-                                                opt.id,
-                                            );
-                                        return (
-                                            <button
-                                                key={opt.id}
-                                                type="button"
-                                                onClick={() =>
-                                                    toggleTaskRequiredDeliverable(
-                                                        opt.id,
-                                                    )
-                                                }
-                                                title={opt.hint}
-                                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                                                    active
-                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/15 text-[#FBBF24]'
-                                                        : 'border-white/10 bg-black/25 text-zinc-400 hover:border-white/25 hover:text-zinc-200'
-                                                }`}
-                                            >
-                                                {active ? (
-                                                    <CheckSquare className="h-3.5 w-3.5" />
-                                                ) : (
-                                                    <Square className="h-3.5 w-3.5" />
-                                                )}
-                                                {opt.label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-
-                                <input
-                                    type="text"
-                                    value={taskDeliverableHint}
-                                    onChange={(e) =>
-                                        setTaskDeliverableHint(e.target.value)
-                                    }
-                                    placeholder="Optional deliverable hint (e.g. Figma link, staging URL, poster file, or event sheet)"
-                                    className="w-full rounded-lg border border-white/10 bg-[#121216] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-[#FBBF24]"
-                                />
-                            </div>
-                        ) : null}
-
-                        <div
-                            className={`grid gap-3 ${canManageTasks ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
-                        >
-                            {canManageTasks ? (
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                        Column
-                                    </label>
-                                    <select
-                                        value={taskListId}
-                                        onChange={(e) =>
-                                            setTaskListId(e.target.value)
-                                        }
-                                        className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
-                                    >
-                                        {lists.map((l) => (
-                                            <option key={l.id} value={l.id}>
-                                                {l.title}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            ) : null}
-
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                    Priority
-                                </label>
-                                <select
-                                    value={taskPriority}
-                                    onChange={(e) =>
-                                        setTaskPriority(e.target.value)
-                                    }
-                                    className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
-                                >
-                                    {Object.entries(PRIORITY_STYLES).map(
-                                        ([key, info]) => (
-                                            <option key={key} value={key}>
-                                                {info.label}
-                                            </option>
-                                        ),
-                                    )}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                    Due Date
-                                </label>
-                                <input
-                                    type="date"
-                                    value={taskDueDate}
-                                    onChange={(e) =>
-                                        setTaskDueDate(e.target.value)
-                                    }
-                                    className="w-full rounded-lg border border-white/15 bg-[#18181d] px-3 py-2 text-xs text-white outline-none focus:border-[#FBBF24]"
-                                />
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                Labels
-                            </label>
-                            <div className="flex flex-wrap gap-1.5">
-                                {LABEL_PRESETS.map((preset) => {
-                                    const active = taskLabels.some(
-                                        (l) => l.name === preset.name,
-                                    );
-                                    return (
-                                        <button
-                                            key={preset.name}
-                                            type="button"
-                                            onClick={() =>
-                                                toggleTaskLabel(preset)
-                                            }
-                                            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-                                                active
-                                                    ? LABEL_COLOR_CLASSES[
-                                                          preset.color
-                                                      ]
-                                                    : 'border-white/10 bg-black/30 text-zinc-500 hover:text-zinc-300'
-                                            }`}
-                                        >
-                                            {preset.name}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Multiple Assignees Selector (Super Admin & Team Leader) */}
-                    {canManageTasks ? (
-                        <div className="rounded-xl border border-white/10 bg-[#18181d] p-3.5">
-                            <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                <Users className="h-3.5 w-3.5 text-[#FBBF24]" />
-                                Assignees ({taskAssigneeIds.length})
-                            </label>
-                            <p className="mb-2 text-[10px] text-zinc-500">
-                                Click multiple members to assign them together.
-                            </p>
-                            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                                {assignableMembers.length === 0 ? (
-                                    <p className="text-xs text-zinc-500">
-                                        No assignable team members yet.
-                                    </p>
-                                ) : (
-                                    assignableMembers.map((m) => {
-                                        const assigned =
-                                            taskAssigneeIds.includes(
-                                                m.admin_user_id,
-                                            );
-                                        return (
-                                            <button
-                                                key={m.admin_user_id}
-                                                type="button"
-                                                onClick={() =>
-                                                    toggleTaskAssignee(
-                                                        m.admin_user_id,
-                                                    )
-                                                }
-                                                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
-                                                    assigned
-                                                        ? 'border-[#FBBF24]/60 bg-[#FBBF24]/10'
-                                                        : 'border-white/5 bg-black/25 hover:border-white/15'
-                                                }`}
-                                            >
-                                                <div className="flex min-w-0 items-center gap-2">
-                                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-[10px] font-bold text-white">
-                                                        {getInitials(m.name)}
-                                                    </span>
-                                                    <div className="min-w-0">
-                                                        <p className="truncate text-xs font-semibold text-white">
-                                                            {m.name}
-                                                        </p>
-                                                        <span
-                                                            className={`inline-block rounded border px-1.5 text-[9px] font-semibold ${getTitleBadgeClass(m.team_role, workspace?.titles)}`}
-                                                        >
-                                                            {m.team_role}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                                {assigned ? (
-                                                    <span className="text-[10px] font-bold text-[#FBBF24]">
-                                                        ✓
-                                                    </span>
-                                                ) : null}
-                                            </button>
-                                        );
-                                    })
-                                )}
-                            </div>
-                        </div>
-                    ) : null}
-                </form>
-            </BaseModal>
+                boardTitle={board.title}
+                workspaceTitles={workspace?.titles}
+                canManageTasks={canManageTasks}
+                lists={lists}
+                assignableMembers={assignableMembers}
+                taskListId={taskListId}
+                setTaskListId={setTaskListId}
+                taskTitle={taskTitle}
+                setTaskTitle={setTaskTitle}
+                taskDescription={taskDescription}
+                setTaskDescription={setTaskDescription}
+                taskPriority={taskPriority}
+                setTaskPriority={setTaskPriority}
+                taskDueDate={taskDueDate}
+                setTaskDueDate={setTaskDueDate}
+                taskLabels={taskLabels}
+                toggleTaskLabel={toggleTaskLabel}
+                taskAssigneeIds={taskAssigneeIds}
+                toggleTaskAssignee={toggleTaskAssignee}
+                clearTaskAssignees={() => setTaskAssigneeIds([])}
+                taskChecklists={taskChecklists}
+                taskChecklistInput={taskChecklistInput}
+                setTaskChecklistInput={setTaskChecklistInput}
+                addDraftChecklistItem={addDraftChecklistItem}
+                removeDraftChecklistItem={removeDraftChecklistItem}
+                taskReferenceLinks={taskReferenceLinks}
+                setTaskReferenceLinks={setTaskReferenceLinks}
+                taskRefLabel={taskRefLabel}
+                setTaskRefLabel={setTaskRefLabel}
+                taskRefUrl={taskRefUrl}
+                setTaskRefUrl={setTaskRefUrl}
+                addDraftReferenceLink={addDraftReferenceLink}
+                taskReferenceFiles={taskReferenceFiles}
+                setTaskReferenceFiles={setTaskReferenceFiles}
+                taskRequiredDeliverables={taskRequiredDeliverables}
+                toggleTaskRequiredDeliverable={toggleTaskRequiredDeliverable}
+                taskDeliverableHint={taskDeliverableHint}
+                setTaskDeliverableHint={setTaskDeliverableHint}
+                taskSubmitting={taskSubmitting}
+                taskError={taskError}
+                onSubmit={handleCreateTaskSubmit}
+            />
 
             {/* Card Detail Modal */}
             <CardDetailModal
