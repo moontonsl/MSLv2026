@@ -1128,4 +1128,99 @@ class WorkspaceTest extends TestCase
         $memberBAfterRelease = $extractCardIds($this->actingAs($memberB, 'admin')->get("/admin/workspaces/{$workspace->id}/boards/{$board->id}")->assertOk());
         $this->assertSame([$openCardId], $memberBAfterRelease);
     }
+
+    public function test_team_leader_can_export_team_progress_excel_report_while_regular_member_is_forbidden(): void
+    {
+        $superAdmin = $this->createAdmin('Super Admin', 'super.exp@msl.test', 'Super Admin');
+
+        $leaderPortal = User::factory()->create([
+            'name' => 'Sam Leader',
+            'email' => 'sam.export@msl.test',
+            'status' => 'active',
+        ]);
+        $memberPortal = User::factory()->create([
+            'name' => 'Dev Export',
+            'email' => 'dev.export@msl.test',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($superAdmin, 'admin')->post('/admin/workspaces', [
+            'name' => 'Web Dev',
+            'team_leader_portal_user_id' => $leaderPortal->id,
+        ])->assertRedirect();
+
+        $workspace = Workspace::firstOrFail();
+
+        $this->actingAs($superAdmin, 'admin')->post("/admin/workspaces/{$workspace->id}/members", [
+            'portal_user_id' => $memberPortal->id,
+            'access_role' => 'member',
+            'team_role' => 'Frontend Dev',
+        ])->assertRedirect();
+
+        $memberAdmin = AdminUser::where('portal_user_id', $memberPortal->id)->firstOrFail();
+
+        $this->actingAs($superAdmin, 'admin')->post("/admin/workspaces/{$workspace->id}/boards", [
+            'title' => 'MSL 2026 Portal',
+            'visibility' => 'workspace',
+            'seed_default_lists' => true,
+        ])->assertRedirect();
+
+        $board = WorkspaceBoard::firstOrFail();
+        $doneList = $board->lists()->where('title', 'Done')->firstOrFail();
+        $inProgressList = $board->lists()->where('title', 'In Progress')->firstOrFail();
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$doneList->id}/cards", [
+                'title' => 'Build Landing Page',
+                'priority' => 'high',
+                'assignee_ids' => [$memberAdmin->id],
+            ])
+            ->assertStatus(201);
+
+        $this->actingAs($superAdmin, 'admin')
+            ->postJson("/admin/workspaces/{$workspace->id}/boards/{$board->id}/lists/{$inProgressList->id}/cards", [
+                'title' => 'Implement Auth Flow',
+                'priority' => 'medium',
+                'assignee_ids' => [$memberAdmin->id],
+                'due_date' => now()->subDays(2)->format('Y-m-d'),
+            ])
+            ->assertStatus(201);
+
+        // Regular portal member is forbidden from exporting team report
+        $this->actingAs($memberPortal, 'web')
+            ->get("/team-workspace/{$workspace->id}/export-progress")
+            ->assertForbidden();
+
+        // Portal Team Leader CAN export full department Excel progress report (.xlsx)
+        $response = $this->actingAs($leaderPortal, 'web')
+            ->get("/team-workspace/{$workspace->id}/export-progress")
+            ->assertOk();
+
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $response->headers->get('Content-Type')
+        );
+        $this->assertStringContainsString(
+            '.xlsx',
+            (string) $response->headers->get('Content-Disposition')
+        );
+
+        // Verify the streamed .xlsx is a valid workbook with all 3 worksheets and accurate values
+        $tmpFile = tempnam(sys_get_temp_dir(), 'msl_ws_xlsx_');
+        file_put_contents($tmpFile, $response->streamedContent());
+        $loaded = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmpFile);
+        @unlink($tmpFile);
+
+        $this->assertSame(['Summary', 'Team Members', 'Task Details'], $loaded->getSheetNames());
+        $this->assertSame('Web Dev', $loaded->getSheetByName('Summary')->getCell('B2')->getValue());
+        $this->assertSame(2, (int) $loaded->getSheetByName('Summary')->getCell('C10')->getValue()); // Total Tasks
+        $this->assertSame(1, (int) $loaded->getSheetByName('Summary')->getCell('D10')->getValue()); // Done
+        $this->assertSame(1, (int) $loaded->getSheetByName('Summary')->getCell('H10')->getValue()); // Overdue
+        $this->assertSame('50%', $loaded->getSheetByName('Summary')->getCell('I10')->getValue()); // Completion Rate
+
+        // Single-project export (?board_id=) also works
+        $this->actingAs($leaderPortal, 'web')
+            ->get("/team-workspace/{$workspace->id}/export-progress?board_id={$board->id}")
+            ->assertOk();
+    }
 }

@@ -612,6 +612,7 @@ Route::middleware(['auth:admin', 'admin', 'admin.audit'])->group(function () {
         Route::post('/admin/workspaces', [WorkspaceController::class, 'store'])->name('admin.workspaces.store');
         Route::put('/admin/workspaces/{workspace}', [WorkspaceController::class, 'update'])->name('admin.workspaces.update');
         Route::delete('/admin/workspaces/{workspace}', [WorkspaceController::class, 'destroy'])->name('admin.workspaces.destroy');
+        Route::get('/admin/workspaces/{workspace}/export-progress', [WorkspaceController::class, 'exportProgress'])->name('admin.workspaces.export-progress');
 
         Route::post('/admin/workspaces/{workspace}/team-leader', [WorkspaceController::class, 'assignTeamLeader'])->name('admin.workspaces.team-leader.assign');
         Route::delete('/admin/workspaces/{workspace}/team-leader', [WorkspaceController::class, 'removeTeamLeader'])->name('admin.workspaces.team-leader.remove');
@@ -721,6 +722,7 @@ Route::middleware('auth')->group(function () {
 
     // Portal Team Workspace (for assigned Team Leaders & Department Members)
     Route::get('/team-workspace', [PortalWorkspaceController::class, 'index'])->name('portal.workspaces.index');
+    Route::get('/team-workspace/{workspace}/export-progress', [WorkspaceController::class, 'exportProgress'])->name('portal.workspaces.export-progress');
     Route::get('/team-workspace/search-users', [WorkspaceController::class, 'searchUsers'])->name('portal.workspaces.search-users');
     Route::post('/team-workspace/quick-create-user', [WorkspaceController::class, 'quickCreateUser'])->name('portal.workspaces.quick-create-user');
     Route::post('/team-workspace/{workspace}/titles', [WorkspaceController::class, 'storeTitle'])->name('portal.workspaces.titles.store');

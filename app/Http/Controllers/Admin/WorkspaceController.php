@@ -12,6 +12,7 @@ use App\Models\WorkspaceCard;
 use App\Models\WorkspaceMember;
 use App\Models\WorkspaceTitle;
 use App\Support\WorkspaceActorResolver;
+use App\Support\WorkspaceProgressReportWorkbook;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class WorkspaceController extends Controller
 {
@@ -59,6 +61,32 @@ class WorkspaceController extends Controller
             'titleColors' => WorkspaceTitle::COLOR_OPTIONS,
             'coverThemes' => WorkspaceBoard::COVER_THEMES,
         ]);
+    }
+
+    /**
+     * Export an Excel (.xlsx) team progress report for this department (or a single project via ?board_id=).
+     * Accessible only to the department's Team Leader (and Super Admin).
+     */
+    public function exportProgress(
+        Request $request,
+        Workspace $workspace,
+        WorkspaceProgressReportWorkbook $workbook,
+    ): StreamedResponse {
+        $actor = WorkspaceActorResolver::resolve($request);
+        abort_unless(
+            $actor !== null && $workspace->canManageMembers($actor),
+            403,
+            'Only the department Team Leader or Super Admin can export the team progress report.'
+        );
+
+        $board = null;
+        if ($request->filled('board_id')) {
+            $board = WorkspaceBoard::query()
+                ->where('workspace_id', $workspace->id)
+                ->findOrFail((int) $request->query('board_id'));
+        }
+
+        return $workbook->download($workspace, $actor, $board);
     }
 
     /**

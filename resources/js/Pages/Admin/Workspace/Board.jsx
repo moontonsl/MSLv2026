@@ -26,6 +26,7 @@ import {
     Clock,
     Eye,
     FileCheck2,
+    FileSpreadsheet,
     Hand,
     Link2,
     Lock,
@@ -821,6 +822,17 @@ export default function WorkspaceBoard({
                                 <Activity className="h-3.5 w-3.5 text-[#FBBF24]" />
                                 Activity
                             </button>
+
+                            {canManageMembers ? (
+                                <a
+                                    href={`${apiBase.replace(/\/boards\/\d+$/, '')}/export-progress?board_id=${board.id}`}
+                                    title="Export Team Progress Report (.xlsx)"
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                                >
+                                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                                    Export Excel
+                                </a>
+                            ) : null}
 
                             {canManage ? (
                                 <button

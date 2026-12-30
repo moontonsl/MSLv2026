@@ -15,6 +15,7 @@ import {
     Crown,
     ExternalLink,
     Eye,
+    FileSpreadsheet,
     FolderKanban,
     Globe2,
     Lock,
@@ -346,14 +347,23 @@ export default function PortalTeamWorkspace({
                                     </div>
 
                                     {ws.can_manage_members ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => openTeamModal(ws)}
-                                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3.5 py-2 text-xs font-bold text-[#FBBF24] transition hover:bg-[#FBBF24] hover:text-black"
-                                        >
-                                            <UserPlus className="h-3.5 w-3.5" />
-                                            Manage Team ({ws.members.length})
-                                        </button>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <a
+                                                href={`${projectUrlPrefix}/${ws.id}/export-progress`}
+                                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black"
+                                            >
+                                                <FileSpreadsheet className="h-3.5 w-3.5" />
+                                                Export Excel
+                                            </a>
+                                            <button
+                                                type="button"
+                                                onClick={() => openTeamModal(ws)}
+                                                className="inline-flex items-center gap-1.5 rounded-xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3.5 py-2 text-xs font-bold text-[#FBBF24] transition hover:bg-[#FBBF24] hover:text-black"
+                                            >
+                                                <UserPlus className="h-3.5 w-3.5" />
+                                                Manage Team ({ws.members.length})
+                                            </button>
+                                        </div>
                                     ) : null}
                                 </div>
 

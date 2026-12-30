@@ -17,6 +17,7 @@ import {
     Crown,
     ExternalLink,
     Eye,
+    FileSpreadsheet,
     FolderKanban,
     Globe2,
     Lock,
@@ -524,6 +525,16 @@ export default function WorkspaceIndex({
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2">
+                                        {ws.can_manage_members ? (
+                                            <a
+                                                href={`/admin/workspaces/${ws.id}/export-progress`}
+                                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500 hover:text-black"
+                                            >
+                                                <FileSpreadsheet className="h-3.5 w-3.5" />
+                                                Export Excel
+                                            </a>
+                                        ) : null}
+
                                         <button
                                             type="button"
                                             onClick={() => openMembersModal(ws)}
